@@ -1,6 +1,6 @@
 // feat/bar-unreviewed-grants — ten abilities are barred "for the time being" (v0.382) until the owner reviews each one.
 // Five class features (Disciplined Survivor, Iron Mind, Otherworldly Glamour, Bonus Skills, Body and Mind) and two arts
-// (Telepathic, Tavern Brawler) carry bar:true; the free off-list spell picks of Eldritch Knight and Arcane Trickster
+// (Telepathic; Tavern Brawler was UNBARRED in v0.390 once it really granted its improvised-weapon proficiency) carry bar:true; the free off-list spell picks of Eldritch Knight and Arcane Trickster
 // (DATA.spellGrants.choiceGrants) carry bar:true and ownedChoiceGrants() skips them. Bard: Magical Secrets was UNBARRED in v0.384 (owner
 // decision BO1, feat/magical-secrets-list-widening): a list-widening only (widenedLists), price unchanged, still no free picks. bar never touches pricing: a character that already
 // owns one keeps the same price and replays unchanged. The two epic boons Boon of Fortitude and Boon of Skill are deliberately NOT barred.
@@ -15,13 +15,14 @@ const total = b => compute(b).total;
 
 const FEATS = { 'Monk: Disciplined Survivor (Focus)': 'Monk', 'Ranger: Iron Mind': 'Ranger', 'Ranger: Otherworldly Glamour': 'Ranger',
   'Bard: Bonus Skills': 'Bard', 'Monk: Body and Mind': 'Monk' };
-const ARTS = ['Telepathic', 'Tavern Brawler'], GRANTS = ['Fighter: Eldritch Knight', 'Rogue: Arcane Trickster'];
+const ARTS = ['Telepathic'], GRANTS = ['Fighter: Eldritch Knight', 'Rogue: Arcane Trickster'];
 
 console.log('== the flags');
 for (const k of Object.keys(FEATS)) ok(DATA.features[k] && DATA.features[k].bar === true, k + ' is bar:true');
 for (const k of Object.keys(FEATS)) ok(DATA.featureList.indexOf(k) < 0, k + ' is out of featureList (search-all)');
 for (const k of ARTS) ok(DATA.arts[k] && DATA.arts[k].bar === true, k + ' (art) is bar:true');
 for (const k of GRANTS) ok(DATA.spellGrants.choiceGrants[k].bar === true, k + ' choice grant is bar:true');
+ok(!DATA.arts['Tavern Brawler'].bar, 'Tavern Brawler is no longer barred (v0.390)');
 ok(!DATA.boons['Boon of Fortitude'].bar && !DATA.boons['Boon of Skill'].bar, 'Boon of Fortitude and Boon of Skill are not barred');
 ok(!DATA.spellGrants.choiceGrants['Wizard: Spellbook'].bar, 'Wizard: Spellbook is untouched');
 

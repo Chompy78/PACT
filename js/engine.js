@@ -878,9 +878,15 @@ export function effectiveDrawbackTable(b, ctx) {
  *   DATA.features[k].grandfather  the same shape, for a retired ("bar") feature that earlier characters paid for: the flags
  *                                 show on the sheet but are NOT priced and raise no prerequisite warning (the old Primal Order
  *                                 grants martial weapons and Medium armour without Simple or Light, for the 5 AP already paid).
- * Returns {priced:{weaponProf,armour}, weaponProf, armour}: `priced` is what compute() charges for, the others are for display.
- * owned/blocked are compute()'s own feature sets (a blocked feature grants nothing); other callers omit them. */
-export function profGrants(b, owned, blocked) {
+ *   DATA.arts[k].freeGrant        {weapons:[…], armour:[…]} — Tavern Brawler's improvised weapons. Same display-only shape as
+ *                                 grandfather, but it is a LIVE grant: the flags show on the sheet, are NOT in `priced`, and
+ *                                 `free` names them so compute() stops charging a flag the art already hands out (the art's own
+ *                                 price is the whole price). A Hit-Dice-blocked art grants nothing (blockedArts).
+ * Returns {priced:{weaponProf,armour}, weaponProf, armour, free:{weaponProf,armour}}: `priced` is what compute() charges for, the
+ * others are for display; `free` is the part of the display flags an art grants at no cost.
+ * owned/blocked are compute()'s own feature sets (a blocked feature grants nothing); blockedArts is its set of blocked arts;
+ * other callers omit them. */
+export function profGrants(b, owned, blocked, blockedArts) {
   b = b || {};
   const own = owned || new Set((b.features || []).map(FEAT_ALIAS));
   const wp = Object.assign({}, b.weaponProf || {}), arm = Object.assign({}, b.armour || {});
@@ -890,7 +896,12 @@ export function profGrants(b, owned, blocked) {
   live.forEach(f => put(f.grantsProf, wp, arm));
   const priced = { weaponProf: Object.assign({}, wp), armour: Object.assign({}, arm) };
   live.forEach(f => put(f.grandfather, wp, arm));
-  return { priced, weaponProf: wp, armour: arm };
+  const free = { weaponProf: {}, armour: {} };
+  for (const lab of new Set(b.arts || [])) {
+    if (blockedArts && blockedArts.has(lab)) continue;
+    const a = (DATA.arts || {})[lab]; if (a) { put(a.freeGrant, wp, arm); put(a.freeGrant, free.weaponProf, free.armour); }
+  }
+  return { priced, weaponProf: wp, armour: arm, free };
 }
 
 /* profGrantSources(b) — WHICH owned feature hands out each weapon / armour flag, for a "from Warden" note beside a proficiency box.
@@ -909,6 +920,13 @@ export function profGrantSources(b) {
       for (const k of (g.weapons || [])) (out.weapons[k] = out.weapons[k] || []).push(lab);
       for (const k of (g.armour || [])) (out.armour[k] = out.armour[k] || []).push(lab);
     }
+  }
+  // An art that hands out a proficiency free (Tavern Brawler -> improvised weapons). Hit-Dice gating is not applied here (display only,
+  // like the rest of this function); every art that carries freeGrant is a Hit Die 1 art today.
+  for (const lab of new Set(b.arts || [])) {
+    const g = ((DATA.arts || {})[lab] || {}).freeGrant; if (!g) continue;
+    for (const k of (g.weapons || [])) (out.weapons[k] = out.weapons[k] || []).push(lab);
+    for (const k of (g.armour || [])) (out.armour[k] = out.armour[k] || []).push(lab);
   }
   return out;
 }
@@ -1107,12 +1125,12 @@ export function compute(b, opts){
     }}
   add("Arts & Techniques",artAP);addItems("Arts & Techniques",_AI);
   // weapon proficiency
-  const _pg=profGrants(b,_ownedFeatSet,_blockedFeat);   // owned flags + feature grants (Warden/Protector); the grandfathered legacy grant is NOT in .priced
+  const _pg=profGrants(b,_ownedFeatSet,_blockedFeat,_blockedArt);   // owned flags + feature grants (Warden/Protector); the grandfathered legacy grant is NOT in .priced
   const wp=_pg.priced.weaponProf; let wpAP=0;
   if(wp.simple)wpAP+=DATA.weaponProf.simple;
   if(wp.allMartial){wpAP+=DATA.weaponProf.allMartial; if(!wp.simple)W.push("All-martial proficiency needs Simple first");}
   else if(wp.martial){wpAP+=wp.martial*DATA.weaponProf.oneMartial; if(!wp.simple)W.push("Martial weapon proficiency needs Simple first");}
-  if(wp.improvised)wpAP+=3;   // v74: Improvised weapons, flat 3 AP, stand-alone
+  if(wp.improvised&&!_pg.free.weaponProf.improvised)wpAP+=3;   // v74: Improvised weapons, flat 3 AP, stand-alone — free when an art (Tavern Brawler, v0.390) hands it out
   add("Weapon proficiency",wpAP);
   // weapon masteries (need proficiency in general)
   const mast=(b.masteries||[]); add("Weapon masteries",DATA.mastery[mast.length]||0);
