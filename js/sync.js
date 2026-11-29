@@ -204,6 +204,21 @@ function lsDeletesRemove(id) {
 
 // --- core read/write --------------------------------------------------------
 
+/** True for a name that carries no information: blank, or one of the stand-ins the tools fall back to
+ *  (`b.name||'Character'` in both tools' save calls, 'New Character' below). */
+function _isPlaceholderName(n) {
+  const t = String(n == null ? '' : n).trim();
+  return !t || t === 'Character' || t === 'New Character';
+}
+
+/** The name a save should write. A character whose history has no name event (older campaign sheets)
+ *  builds with a blank name, so the tools hand over the stand-in 'Character' on every save; written
+ *  through, that replaced the real name already on the record (an Amble player's sheet, 2026-11-27).
+ *  A stand-in never replaces a real name; a real name always replaces anything. */
+function _nameToKeep(incoming, existing) {
+  return (_isPlaceholderName(incoming) && !_isPlaceholderName(existing)) ? existing : incoming;
+}
+
 /**
  * Save a character. Writes localStorage immediately (offline-safe), then tries
  * to push to Supabase. ap is never sent — it stays whatever the server holds.
@@ -247,7 +262,7 @@ export async function saveCharacter({ id, name, kind, stats, campaignId }) {
   }
   const rec = {
     id,
-    name: name ?? prev?.name ?? 'New Character',
+    name: _nameToKeep(name ?? prev?.name ?? 'New Character', prev?.name),
     kind: kind ?? prev?.kind ?? 'livesheet',
     stats: stats ?? prev?.stats ?? {},
     ap: prev?.ap ?? 0,            // display-only mirror of the server value

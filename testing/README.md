@@ -108,6 +108,10 @@
   `/code-review ultra` before merge. Differential against the pre-fix commit, same principle as
   `sync-concurrency-ci.mjs`. **Not yet wired into CI** — run locally:
   `node testing/scripts/sync-autosave-toggle-ci.mjs`.
+- **`scripts/sync-keep-name-ci.mjs`** — gate for the rule that a stand-in name (blank, `Character`, `New Character`) never
+  replaces a real name on save (`fix/keep-name-on-blank-save`). Differential: also runs a reverted copy of `js/sync.js` and
+  fails if the bug does not reproduce there. **Not yet wired into CI** — run locally:
+  `node testing/scripts/sync-keep-name-ci.mjs`.
 - **`scripts/random-manual-e2e.mjs`** — headless Playwright harness for character generation +
   advancement (a second, complementary REV-11 harness — this one is randomized/UI-driven, `engine-parity-ci.mjs`
   above is fixed-fixture/pure-engine). Drives the real CharGen
