@@ -147,3 +147,5 @@ EV-045,event-sourcing,fixtures/events/EV-045-post-lock-lowering-refunds-nothing.
 EV-046,event-sourcing,fixtures/events/EV-046-snapshot-score-lowered-by-first-event.json,,9,,0,,true,3,true,"no-purchase-refunds: a snapshot score lowered by the first event keeps its paid climb (total 9)"
 EV-047,event-sourcing,fixtures/events/EV-047-pre-lock-lowering-refunds-in-full.json,,0,,0,,true,3,true,"creation-score-refund: during creation 14 then 10 returns all 9 AP"
 EV-048,event-sourcing,fixtures/events/EV-048-lock-after-lowering-keeps-no-memory.json,,4,,0,,true,4,true,"creation-score-refund: lowered during creation then locked: only the final score counts"
+EV-049,event-sourcing,fixtures/events/EV-049-tavern-brawler-improvised-free.json,,4,,0,,true,2,true,"tavern-brawler-improvised: the art costs 4 and its improvised-weapon proficiency is free"
+EV-050,event-sourcing,fixtures/events/EV-050-tavern-brawler-improvised-bought-before.json,,4,,0,,true,3,true,"tavern-brawler-improvised: improvised bought before the art is counted once, free; the frozen ledger keeps the 3 AP"

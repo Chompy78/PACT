@@ -15,8 +15,11 @@
 // instruments the player names. They are added to what the character owns and COUNT TOWARD the number owned from the start, so the tools
 // bought after them cost more: the paid cost is DATA.tools[paid + free] - DATA.tools[free] ("counted first", the opposite of the Guide's
 // old "counted last"). A slot counts whether or not it is named; a named pick that was also bought is priced once.
+// Tavern Brawler (rules v0.390, DATA.arts[k].freeGrant) hands out improvised-weapon proficiency FREE: the art's own 4 AP is the whole price. The
+// flag shows on the sheet (profGrants().weaponProf, profGrantSources()), is not charged (the flat 3 AP line drops it), a Hit-Dice-blocked art grants
+// nothing, and a character who bought improvised separately keeps what the frozen ledger recorded (no refunds).
 // Pure Node, no browser. Run: node testing/scripts/prof-grants-ci.mjs
-import { DATA, compute, baseBuild, MUT, priceOf, profGrants, freeProfs, skillMods, grantedSpells, weaponSheetDefaults, armourEligible } from '../../js/engine.js';
+import { DATA, compute, baseBuild, MUT, priceOf, profGrants, profGrantSources, freeProfs, skillMods, grantedSpells, weaponSheetDefaults, armourEligible, economy } from '../../js/engine.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS ' + name); } else { fail++; console.log('  FAIL ' + name + (extra ? ' — ' + extra : '')); } };
@@ -149,6 +152,34 @@ console.log('== data integrity (feats)');
   ok(bad.length === 0, 'every fixed free tool a feat names is in the tool list', bad.join(' | '));
   const withFree = Object.entries(DATA.arts).filter(([, a]) => a.freeProf).map(([k]) => k).sort().join(',');
   ok(withFree === 'Chef,Musician', 'exactly Chef and Musician carry freeProf (a stray one would give a feat away)', withFree); }
+
+console.log('== Tavern Brawler hands out improvised weapons free (v0.390)');
+{ const TB = 'Tavern Brawler', IMP = { simple: false, martial: 0, allMartial: false, improvised: true };
+  const fighter = extra => mk('Fighter', Object.assign({ hd: 5, stats: { STR: 16, DEX: 10, CON: 14, INT: 10, WIS: 10, CHA: 10 } }, extra || {}));
+  const total = b => compute(b).total, base = total(fighter());
+  ok(!DATA.arts[TB].bar, 'Tavern Brawler is no longer barred');
+  ok(/free with this art/.test(DATA.arts[TB].fx), 'its text says the improvised proficiency is free');
+  ok(total(fighter({ arts: [TB] })) - base === 4, 'the art alone costs its 4 AP', String(total(fighter({ arts: [TB] })) - base));
+  ok(total(fighter({ weaponProf: IMP })) - base === 3, 'control: improvised bought by itself still costs 3 AP', String(total(fighter({ weaponProf: IMP })) - base));
+  ok(total(fighter({ arts: [TB], weaponProf: IMP })) - base === 4, 'art + improvised bought separately: improvised is not charged twice (4 AP in all)', String(total(fighter({ arts: [TB], weaponProf: IMP })) - base));
+  const g = profGrants(fighter({ arts: [TB] }));
+  ok(g.weaponProf.improvised === true && g.priced.weaponProf.improvised === undefined && g.free.weaponProf.improvised === true, 'the flag shows (weaponProf), is not priced, and is named free');
+  ok(JSON.stringify(profGrantSources(fighter({ arts: [TB] })).weapons.improvised) === JSON.stringify([TB]), 'profGrantSources names Tavern Brawler for the improvised flag');
+  ok(profGrants(fighter()).weaponProf.improvised === undefined, 'control: no art, no grant');
+  ok(compute(fighter({ arts: [TB] })).warnings.length === 0, 'no warning for owning it');
+  { const saved = DATA.arts[TB].hd; DATA.arts[TB].hd = 9;   // a Hit-Dice-blocked art grants nothing (mutation: the art needs 9 Hit Dice here)
+    const b = fighter({ hd: 2, arts: [TB], weaponProf: IMP });
+    ok(profGrants(b, null, null, new Set([TB])).weaponProf.improvised === true && profGrants(b, null, null, new Set([TB])).free.weaponProf.improvised === undefined, 'blockedArts: a blocked art grants nothing free');
+    ok(total(b) - total(fighter({ hd: 2 })) === 3, 'blocked art: the separately bought improvised is charged its 3 AP again (the art is not counted)', String(total(b) - total(fighter({ hd: 2 }))));
+    DATA.arts[TB].hd = saved; }
+  // no refunds: a purchase made before the art keeps the cost its event recorded
+  { const L = [
+      { type: 'award', amount: 60, seq: 1 },
+      { type: 'buy', cat: 'wprof', payload: { wp: IMP }, cost: 3, seq: 2 },
+      { type: 'buy', cat: 'art', payload: { v: TB }, cost: 4, seq: 3 } ];
+    ok(economy(L).spent === 7, 'frozen ledger: the 3 AP paid for improvised stays recorded next to the art (7 spent, no refund)', String(economy(L).spent)); }
+  const gr = Object.entries(DATA.arts).filter(([, a]) => a.freeGrant).map(([k]) => k).sort().join(',');
+  ok(gr === 'Tavern Brawler', 'exactly Tavern Brawler carries freeGrant (a stray one would give a proficiency away)', gr); }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed / ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

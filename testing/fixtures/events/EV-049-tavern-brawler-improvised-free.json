@@ -1,0 +1,29 @@
+{
+ "description": "tavern-brawler-improvised: the art costs its 4 AP and the improvised-weapon proficiency it grants is free (total 4)",
+ "baseSnapshot": {
+  "name": "Brawler Test",
+  "budget": 0,
+  "originClass": "Fighter",
+  "species": "Human",
+  "inPlay": true
+ },
+ "events": [
+  {
+   "type": "award",
+   "amount": 40,
+   "seq": 1
+  },
+  {
+   "type": "buy",
+   "cat": "art",
+   "payload": {
+    "v": "Tavern Brawler"
+   },
+   "cost": 4,
+   "seq": 2
+  }
+ ],
+ "_expect": {
+  "total": 4
+ }
+}
