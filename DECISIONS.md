@@ -10,6 +10,8 @@
 
 ## Index
 
+## D-GH-2026-11-29-keep-name-on-blank-save — a stand-in name never replaces a real one on save
+- Fixed in `saveCharacter()` (js/sync.js), not in the tools' call sites: both tools pass `name||'Character'`, and a character with no name event builds with a blank name. Full record: `decisions/2026/D-GH-2026-11-29-keep-name-on-blank-save.md`.
 ## D-GH-2026-11-26-creation-score-refund — scores can be changed freely until creation is locked (rules v0.389)
 - Owner (2026-11-26): raising and lowering a score during creation returns the AP in full; after the lock nothing is lowered or refunded. Replaces the before-lock part of D-GH-2026-10-29-no-purchase-refunds.
   Full record: `decisions/2026/D-GH-2026-11-26-creation-score-refund.md`.
