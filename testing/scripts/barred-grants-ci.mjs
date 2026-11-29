@@ -1,6 +1,6 @@
 // feat/bar-unreviewed-grants — ten abilities are barred "for the time being" (v0.382) until the owner reviews each one.
 // Five class features (Disciplined Survivor, Iron Mind, Otherworldly Glamour, Bonus Skills, Body and Mind) and two arts
-// (Telepathic, Tavern Brawler) carry bar:true; the free off-list spell picks of Eldritch Knight and Arcane Trickster
+// (Telepathic; Tavern Brawler was UNBARRED in v0.390 once it really granted its improvised-weapon proficiency) carry bar:true; the free off-list spell picks of Eldritch Knight and Arcane Trickster
 // (DATA.spellGrants.choiceGrants) carry bar:true and ownedChoiceGrants() skips them. Bard: Magical Secrets was UNBARRED in v0.384 (owner
 // decision BO1, feat/magical-secrets-list-widening): a list-widening only (widenedLists), price unchanged, still no free picks. bar never touches pricing: a character that already
 // owns one keeps the same price and replays unchanged. The two epic boons Boon of Fortitude and Boon of Skill are deliberately NOT barred.
@@ -15,13 +15,14 @@ const total = b => compute(b).total;
 
 const FEATS = { 'Monk: Disciplined Survivor (Focus)': 'Monk', 'Ranger: Iron Mind': 'Ranger', 'Ranger: Otherworldly Glamour': 'Ranger',
   'Bard: Bonus Skills': 'Bard', 'Monk: Body and Mind': 'Monk' };
-const ARTS = ['Telepathic', 'Tavern Brawler'], GRANTS = ['Fighter: Eldritch Knight', 'Rogue: Arcane Trickster'];
+const ARTS = ['Telepathic'], GRANTS = ['Fighter: Eldritch Knight', 'Rogue: Arcane Trickster'];
 
 console.log('== the flags');
 for (const k of Object.keys(FEATS)) ok(DATA.features[k] && DATA.features[k].bar === true, k + ' is bar:true');
 for (const k of Object.keys(FEATS)) ok(DATA.featureList.indexOf(k) < 0, k + ' is out of featureList (search-all)');
 for (const k of ARTS) ok(DATA.arts[k] && DATA.arts[k].bar === true, k + ' (art) is bar:true');
 for (const k of GRANTS) ok(DATA.spellGrants.choiceGrants[k].bar === true, k + ' choice grant is bar:true');
+ok(!DATA.arts['Tavern Brawler'].bar, 'Tavern Brawler is no longer barred (v0.390)');
 ok(!DATA.boons['Boon of Fortitude'].bar && !DATA.boons['Boon of Skill'].bar, 'Boon of Fortitude and Boon of Skill are not barred');
 ok(!DATA.spellGrants.choiceGrants['Wizard: Spellbook'].bar, 'Wizard: Spellbook is untouched');
 
@@ -41,8 +42,11 @@ for (const k of ARTS) {
 
 console.log('== the free off-list spell picks are switched off');
 const named = key => ({ [key]: ['Fireball', 'Shield', 'Counterspell', 'Wish', 'Time Stop', 'Meteor Swarm'] });
-const ek = mk('Fighter', { freeSub: { Fighter: 'Eldritch Knight' }, grantNames: named('Fighter: Eldritch Knight') });
-const at = mk('Rogue', { freeSub: { Rogue: 'Arcane Trickster' }, grantNames: named('Rogue: Arcane Trickster') });
+// A free-subclass pick owns the subclass only once a piece of it is bought (feat/free-subclass-bare-pick), so these two own it through an ability.
+const ekPiece = 'Fighter|Eldritch Knight|' + DATA.subclasses.Fighter['Eldritch Knight'].abilities[0].name;
+const atPiece = 'Rogue|Arcane Trickster|' + DATA.subclasses.Rogue['Arcane Trickster'].abilities[0].name;
+const ek = mk('Fighter', { freeSub: { Fighter: 'Eldritch Knight' }, subAbilities: [ekPiece], grantNames: named('Fighter: Eldritch Knight') });
+const at = mk('Rogue', { freeSub: { Rogue: 'Arcane Trickster' }, subAbilities: [atPiece], grantNames: named('Rogue: Arcane Trickster') });
 const ms = mk('Bard', { features: ['Bard: Magical Secrets'], grantNames: named('Bard: Magical Secrets') });
 for (const [n, b] of [['Eldritch Knight', ek], ['Arcane Trickster', at], ['Magical Secrets', ms]]) {
   ok(ownedChoiceGrants(b).length === 0, n + ': ownedChoiceGrants() lists no free-pick block', JSON.stringify(ownedChoiceGrants(b).map(g => g.key)));
@@ -52,9 +56,11 @@ for (const [n, b] of [['Eldritch Knight', ek], ['Arcane Trickster', at], ['Magic
   const saved = DATA.spellGrants.choiceGrants['Fighter: Eldritch Knight'].bar;
   delete DATA.spellGrants.choiceGrants['Fighter: Eldritch Knight'].bar;
   ok(ownedChoiceGrants(ek).length === 1, 'control: with bar removed the Eldritch Knight block comes back', String(ownedChoiceGrants(ek).length));
+  const bareEk = mk('Fighter', { freeSub: { Fighter: 'Eldritch Knight' }, grantNames: named('Fighter: Eldritch Knight') });
+  ok(ownedChoiceGrants(bareEk).length === 0, 'control: a BARE Eldritch Knight pick (nothing bought) owns no block even with the bar removed', String(ownedChoiceGrants(bareEk).length));
   DATA.spellGrants.choiceGrants['Fighter: Eldritch Knight'].bar = saved;
 }
-ok(total(ek) === total(mk('Fighter', { freeSub: { Fighter: 'Eldritch Knight' } })), 'naming grant spells changes no price');
+ok(total(ek) === total(mk('Fighter', { freeSub: { Fighter: 'Eldritch Knight' }, subAbilities: [ekPiece] })), 'naming grant spells changes no price');
 
 console.log('== Bard: Magical Secrets is back, as a list-widening only');
 const MS = 'Bard: Magical Secrets', msg = DATA.spellGrants.choiceGrants[MS];

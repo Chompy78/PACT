@@ -133,6 +133,12 @@ which is why it runs where the `playwright`-based e2e scripts here (`chargen-flo
 with `CHROME_BIN=/path/to/chrome` if it can't find one. CI runs it via
 `.github/workflows/tool-pricing.yml` on any PR touching the two tools or the budget-curve files.
 
+### The cloud name guard
+```
+node testing/scripts/sync-keep-name-ci.mjs   # expect 0 failed
+```
+A blank or stand-in name (`Character`) on save never replaces a real name already on the record.
+
 ### The third gate: the cloud stale-save guard
 ```
 node testing/scripts/sync-concurrency-ci.mjs   # expect 0 failed

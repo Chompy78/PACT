@@ -108,7 +108,7 @@ import { LEVEL_BUDGET_CURVES, AWARD_PACES, STARTING_TIER_RATIOS } from './advanc
 // Gold-and-downtime training bands (Players Guide §16); surfaced on DATA below.
 import { ECONOMY_BANDS, DEFAULT_BAND, START_GOLD_AP_CAP, TRADE_RATES } from './economy-bands.js';
 
-export const BUILD = "v1.712";
+export const BUILD = "v1.728";
 
 // Rules dataset lives in its own editable file (REV-14a); imported here and
 // re-exported unchanged so every tool/importer sees the same DATA surface.
@@ -368,7 +368,9 @@ export function ownedChoiceGrants(b) {
     if (g.widen) continue;   // a list-widening (Magical Secrets), not a free pick: widenedLists() reads it, this block stays empty
     let owned = false;
     if ((DATA.features || {})[key]) owned = (b.features || []).indexOf(key) >= 0;
-    else if (ksub) owned = ((b.freeSub || {})[kcls] === ksub) || (b.subAbilities || []).some(k => k.indexOf(kcls + "|" + ksub + "|") === 0);
+    // A free-subclass pick owns the subclass only once a piece of it is bought (feat/free-subclass-bare-pick), the same rule compute() prices by.
+    else if (ksub) owned = (b.subAbilities || []).some(k => k.indexOf(kcls + "|" + ksub + "|") === 0)
+      || (((b.freeSub || {})[kcls] === ksub) && (b.subSpellBundles || []).some(k => { const q = String(k).split("|"); return q[0] === kcls && q[1] === ksub; }));
     if (!owned || hd < (Number(g.charLevel) || 1)) continue;
     out.push({ key, label: ksub || key, from: _GRANT_LISTS.filter(c => (g.from || "").indexOf(c) >= 0), note: g.from || "", charLevel: Number(g.charLevel) || 1 });
   }
@@ -876,9 +878,15 @@ export function effectiveDrawbackTable(b, ctx) {
  *   DATA.features[k].grandfather  the same shape, for a retired ("bar") feature that earlier characters paid for: the flags
  *                                 show on the sheet but are NOT priced and raise no prerequisite warning (the old Primal Order
  *                                 grants martial weapons and Medium armour without Simple or Light, for the 5 AP already paid).
- * Returns {priced:{weaponProf,armour}, weaponProf, armour}: `priced` is what compute() charges for, the others are for display.
- * owned/blocked are compute()'s own feature sets (a blocked feature grants nothing); other callers omit them. */
-export function profGrants(b, owned, blocked) {
+ *   DATA.arts[k].freeGrant        {weapons:[…], armour:[…]} — Tavern Brawler's improvised weapons. Same display-only shape as
+ *                                 grandfather, but it is a LIVE grant: the flags show on the sheet, are NOT in `priced`, and
+ *                                 `free` names them so compute() stops charging a flag the art already hands out (the art's own
+ *                                 price is the whole price). A Hit-Dice-blocked art grants nothing (blockedArts).
+ * Returns {priced:{weaponProf,armour}, weaponProf, armour, free:{weaponProf,armour}}: `priced` is what compute() charges for, the
+ * others are for display; `free` is the part of the display flags an art grants at no cost.
+ * owned/blocked are compute()'s own feature sets (a blocked feature grants nothing); blockedArts is its set of blocked arts;
+ * other callers omit them. */
+export function profGrants(b, owned, blocked, blockedArts) {
   b = b || {};
   const own = owned || new Set((b.features || []).map(FEAT_ALIAS));
   const wp = Object.assign({}, b.weaponProf || {}), arm = Object.assign({}, b.armour || {});
@@ -888,7 +896,12 @@ export function profGrants(b, owned, blocked) {
   live.forEach(f => put(f.grantsProf, wp, arm));
   const priced = { weaponProf: Object.assign({}, wp), armour: Object.assign({}, arm) };
   live.forEach(f => put(f.grandfather, wp, arm));
-  return { priced, weaponProf: wp, armour: arm };
+  const free = { weaponProf: {}, armour: {} };
+  for (const lab of new Set(b.arts || [])) {
+    if (blockedArts && blockedArts.has(lab)) continue;
+    const a = (DATA.arts || {})[lab]; if (a) { put(a.freeGrant, wp, arm); put(a.freeGrant, free.weaponProf, free.armour); }
+  }
+  return { priced, weaponProf: wp, armour: arm, free };
 }
 
 /* profGrantSources(b) — WHICH owned feature hands out each weapon / armour flag, for a "from Warden" note beside a proficiency box.
@@ -907,6 +920,13 @@ export function profGrantSources(b) {
       for (const k of (g.weapons || [])) (out.weapons[k] = out.weapons[k] || []).push(lab);
       for (const k of (g.armour || [])) (out.armour[k] = out.armour[k] || []).push(lab);
     }
+  }
+  // An art that hands out a proficiency free (Tavern Brawler -> improvised weapons). Hit-Dice gating is not applied here (display only,
+  // like the rest of this function); every art that carries freeGrant is a Hit Die 1 art today.
+  for (const lab of new Set(b.arts || [])) {
+    const g = ((DATA.arts || {})[lab] || {}).freeGrant; if (!g) continue;
+    for (const k of (g.weapons || [])) (out.weapons[k] = out.weapons[k] || []).push(lab);
+    for (const k of (g.armour || [])) (out.armour[k] = out.armour[k] || []).push(lab);
   }
   return out;
 }
@@ -935,6 +955,17 @@ export function freeProfs(b, blocked) {
     fixed.concat(picks.filter(Boolean)).forEach(x => out.names.push(x));
   }
   return out;
+}
+
+// fix/no-purchase-refunds (owner rule 2026-10-04: you can't un-buy anything except drawbacks). The AP price of ONE ability
+// score. `hi` is the highest value the score has held since creation was locked (b.statsHigh, stamped by _replay; 10 during creation). Lowering a score
+// that was raised above 10 gives nothing back: the part above 10 stays paid at its highest point, and only the part below
+// 10 pays out as a dump always did (the Players Guide). With hi <= the score -- every build that was never lowered -- this
+// is the plain ladder price, so no existing total moves. DATA.ABIL only defines 2-20, so both ends are clamped.
+function _abilPrice(sc, hi) {
+  const lo = Math.min(20, Math.max(2, Number(sc) || 10));
+  const top = Math.min(20, Math.max(lo, 10, Number(hi) || 0));
+  return (DATA.ABIL[Math.min(lo, 10)] || 0) + (DATA.ABIL[top] || 0);
 }
 
 export function compute(b, opts){
@@ -970,7 +1001,7 @@ export function compute(b, opts){
   // hard-capped 2-20), but compute() is the single source of truth every caller trusts — a hand-edited
   // save, DM Console's edit path, or a reloaded tampered file all bypass the UI cap. Clamped the same way
   // unlockCum's cumulative lookup already is (see its own comment: "a clamp under-charges at worst").
-  let abilAP=0;for(const a of ["STR","DEX","CON","INT","WIS","CHA"]){const _sc=Math.min(20,Math.max(2,st[a]||10));abilAP+=(DATA.ABIL[_sc]||0);} add("Ability scores",abilAP);
+  let abilAP=0;for(const a of ["STR","DEX","CON","INT","WIS","CHA"]){abilAP+=_abilPrice(st[a]||10,(b.statsHigh||{})[a]);} add("Ability scores",abilAP);
   for(const a of ["STR","DEX","CON","INT","WIS","CHA"]){const sc=st[a]||10; if(sc<6) W.push(a+" "+sc+" is below the normal floor of 6 — needs DM approval"); if(sc>20) W.push(a+" "+sc+" is above the normal ceiling of 20 — priced as 20");}
   const effScore={}; const mod={};
   const hd=b.hd||1;
@@ -1094,12 +1125,12 @@ export function compute(b, opts){
     }}
   add("Arts & Techniques",artAP);addItems("Arts & Techniques",_AI);
   // weapon proficiency
-  const _pg=profGrants(b,_ownedFeatSet,_blockedFeat);   // owned flags + feature grants (Warden/Protector); the grandfathered legacy grant is NOT in .priced
+  const _pg=profGrants(b,_ownedFeatSet,_blockedFeat,_blockedArt);   // owned flags + feature grants (Warden/Protector); the grandfathered legacy grant is NOT in .priced
   const wp=_pg.priced.weaponProf; let wpAP=0;
   if(wp.simple)wpAP+=DATA.weaponProf.simple;
   if(wp.allMartial){wpAP+=DATA.weaponProf.allMartial; if(!wp.simple)W.push("All-martial proficiency needs Simple first");}
   else if(wp.martial){wpAP+=wp.martial*DATA.weaponProf.oneMartial; if(!wp.simple)W.push("Martial weapon proficiency needs Simple first");}
-  if(wp.improvised)wpAP+=3;   // v74: Improvised weapons, flat 3 AP, stand-alone
+  if(wp.improvised&&!_pg.free.weaponProf.improvised)wpAP+=3;   // v74: Improvised weapons, flat 3 AP, stand-alone — free when an art (Tavern Brawler, v0.390) hands it out
   add("Weapon proficiency",wpAP);
   // weapon masteries (need proficiency in general)
   const mast=(b.masteries||[]); add("Weapon masteries",DATA.mastery[mast.length]||0);
@@ -1352,7 +1383,10 @@ export function compute(b, opts){
   // v0.196: a bought expanded-list bundle also opens its subclass for unlock-accounting
   for(const _bk of (b.subSpellBundles||[])){const _p=String(_bk).split("|");if(_p[0]&&_p[1])(subUsed[_p[0]]=subUsed[_p[0]]||{})[_p[1]]=1;}
   let subUnlockAP=0; let subUnlockN=0;
-  for(const cls in subUsed){const used=Object.keys(subUsed[cls]);const free=freeSub[cls]||used[0];
+  // feat/free-subclass-bare-pick (owner decision N3, 2026-10-04; Players Guide §13/§14): naming a free subclass is not itself the free part —
+  // "opening it is all that's free. Pick it, then buy each piece you want." A pick with nothing bought from it holds no slot, so the first
+  // subclass actually USED is the free one (subUsed lists only subclasses with a counted ability or spell bundle).
+  for(const cls in subUsed){const used=Object.keys(subUsed[cls]);const free=(freeSub[cls]&&used.indexOf(freeSub[cls])>=0)?freeSub[cls]:used[0];
     for(const sub of used){if(sub!==free){subUnlockAP+=DATA.subUnlock;subUnlockN++;}}}
   {const _vc={};for(const _bk of (b.subSpellBundles||[])){const _p=String(_bk).split("|");if(_p.length>=3){const _k=_p[0]+"|"+_p[1];(_vc[_k]=_vc[_k]||{})[_p[2]]=1;}}for(const _k in _vc){const _x=Object.keys(_vc[_k]).length-1;if(_x>0){subUnlockAP+=_x*DATA.subUnlock;subUnlockN+=_x;}}}
   if(subUnlockAP) add("Subclass unlocks ("+subUnlockN+" × 15)",subUnlockAP);
@@ -1783,6 +1817,17 @@ export function compute(b, opts){
   const saveAdj=dset["Weak-Willed"]?-1:0;
   // ----- Character size (0 AP) — the rule lives in sizeOf() (fix/stored-size), so a tool saving a build can store the real size. -----
   const {size, choosable:sizeChoosable}=sizeOf(b);
+  // Free features (Warden / Protector) carry no price of their own, so their itemize row reads 0 while the AP lands on the weapon /
+  // armour lines. Give the row a THIRD element: what this feature adds to THIS character's total right now (total minus the total
+  // without it), so a ledger can print "12*" instead of a bare 0. Display only: row[1] stays 0, so nothing that sums rows or reads
+  // `lines` changes, and `total` is untouched. The inner compute() is told not to repeat this (it has no free feature left anyway).
+  if(!(opts&&opts._noFreeEff)&&_ITEMS["Class features"]){
+    _ITEMS["Class features"].forEach(function(row){
+      const f=DATA.features[row[0]]; if(!f||!f.free) return;
+      const b2=Object.assign({},b,{features:b.features.filter(function(x){return x!==row[0];})});
+      row[2]=total-compute(b2,Object.assign({},opts,{_noFreeEff:true})).total;
+    });
+  }
   return {total,remaining,budget:spendable,playerAp,dmAp,drawbackAp:_dGranted,dmDiscountAp,spendable,lines:L,itemize:_ITEMS,warnings:W,hp:hp2,baseHP:row.baseHP,prof,tier,mods:mod,effScore,size,sizeChoosable,
     // Traits owned for free via a heritage pack — derived, never stored. See packTraitsFor().
     packTraits:packTraitsFor(b.species,b.species2),
@@ -3018,9 +3063,22 @@ function _replay(b, log, onApplied) {
   // creationLockState() — needed because a log whose final event is `creationLocked` is locked, yet no
   // real event "enters" that state.
   const _lockAt = _lockStates(evs.concat([{ type: '_probe', noLock: true }]));
+  // fix/creation-score-refund (owner rule 2026-11-26): the highest score each ability has held SINCE CREATION WAS LOCKED.
+  // While a character is still being created, every score can be raised or lowered with the AP fully returned, so nothing is
+  // remembered; from the lock on, a lowering pays nothing back (the score at the lock counts as held). A creationUnlocked
+  // forgets it again. Kept in a local and re-stamped on the build after every event, so a `patch` event (Object.assign onto
+  // the build) cannot wipe or lower it by carrying a `statsHigh` of its own.
+  const _hi = {};
+  const _trackHigh = (locked) => {
+    for (const a of ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'])
+      _hi[a] = locked ? Math.max(_hi[a] || 10, Number(b.stats && b.stats[a]) || 10) : 10;
+    b.statsHigh = _hi;
+  };
   for (let _i = 0; _i < evs.length; _i++) {
     const e = evs[_i];
     const _wasLocked = _lockAt[_i];
+    // Before the mutator, so the score a locked event is about to lower (including one from a base snapshot) counts as held.
+    _trackHigh(_wasLocked);
     // fix/creation-lock-enforcement: freeze creation-time Vigor at the lock. CharGen writes Vigor during
     // creation as a `patch` of `hardy`, not as cat:'vigor' events, so those ranks never got a
     // _vigorRankTier stamp and compute() priced them at TODAY's tier — every Hit-Dice tier gained after
@@ -3083,12 +3141,14 @@ function _replay(b, log, onApplied) {
     if (e.cat === 'patch' && e.payload && e.payload.patch && 'hardy' in e.payload.patch && Array.isArray(b._vigorRankTier))
       b._vigorRankTier = b._vigorRankTier.slice(0, Math.max(0, Math.floor(Number(e.payload.patch.hardy)) || 0));
     (MUT[e.cat] || (() => {}))(b, e.payload || {});
+    _trackHigh(_wasLocked);
     if (onApplied) onApplied(e, b, _wasLocked);
   }
   // Lock state after the whole log, for compute(): a cross-species trait added to a LOCKED build (the
   // candidate purchaseLegality() prices) has no _raceTraitLocked entry yet, and this is what tells
   // compute() it is being bought in play. Derived on every fold, never saved — like every `_` key here.
   b._creationLocked = !!_lockAt[evs.length];
+  _trackHigh(b._creationLocked);
   if (b._creationLocked && (b.hardy || 0) > 0) _fillVigorStamps(b);
   // single-instance proficiency lists never hold duplicates. Factored into _dedupeProfLists() (just
   // above baseBuild()) so repriceDraft() can apply the SAME nine lists mid-walk — see its call site.
@@ -3291,7 +3351,8 @@ export const STANDARD_LANGUAGES = Object.freeze(["Common","Common Sign Language"
 //             unlearned, so refusing it would leave that character unable to save) — callers only flag it.
 //   checked — whether off-list names are worth flagging at all: false with no campaign list and strict
 //             off, which is the pre-feature behaviour (free text, no note).
-//   isListed(name) — case-insensitive membership test (surrounding whitespace ignored); a blank name counts as listed.
+//   isListed(name) — case-insensitive membership test (surrounding whitespace ignored); a blank name counts as listed. A name also counts
+//             as listed when it equals a list entry with its trailing "(note)" groups removed ("Haldeni" for "Haldeni (default)").
 export function campaignLanguages(rules) {
   const cfg = (rules && typeof rules === 'object' && rules.languages && typeof rules.languages === 'object') ? rules.languages : {};
   const seen = new Set(), own = [];
@@ -3302,9 +3363,15 @@ export function campaignLanguages(rules) {
   });
   const custom = own.length > 0, list = custom ? own : STANDARD_LANGUAGES.slice();
   const keys = new Set(list.map(n => n.toLowerCase()));
+  // fix/strict-language-note-match: a list entry may carry notes in trailing brackets ("Haldeni (default)", "Aelvish (Elven dialect)
+  // (Elven rule)"). The plain name a player types ("Haldeni", "Aelvish") is that language, so it is listed too. Only TRAILING bracket
+  // groups come off, and an entry that is nothing but a note adds no key. The exact match above is unchanged, and whatever the player
+  // typed is what gets stored.
+  const plainKeys = new Set();
+  list.forEach(n => { const p = n.replace(/(?:\s*\([^()]*\))+\s*$/, '').trim().toLowerCase(); if (p) plainKeys.add(p); });
   const strict = cfg.strict === true;
   return { list, custom, strict, checked: custom || strict,
-    isListed: name => { const k = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().toLowerCase(); return !k || keys.has(k); } };
+    isListed: name => { const k = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().toLowerCase(); return !k || keys.has(k) || plainKeys.has(k); } };
 }
 
 // creationCeiling(events, opts) — the AP ceiling a character may not spend past while still being
@@ -3541,7 +3608,10 @@ const _CTX_PRICERS={
   // Ability raise: the ABIL ladder delta from the CURRENT score to the target. A build diff here would
   // also re-price already-owned Grit, whose surcharge rides vgcap = CON mod (js/engine.js:119,123).
   abil:function(cur,p){const from=(cur.stats&&cur.stats[p.ab])||10;
-    return (DATA.ABIL[Math.min(20,(+p.to))]||0)-(DATA.ABIL[Math.min(20,from)]||0);},
+    // fix/no-purchase-refunds: priced through _abilPrice() with the score's highest-ever value, so re-buying a score that was lowered
+    // after being raised costs only what was not already paid, and the label matches what compute() will charge.
+    const hi=(cur.statsHigh&&cur.statsHigh[p.ab])||0;
+    return _abilPrice(+p.to,Math.max(hi,+p.to))-_abilPrice(from,hi);},
   // Level up: the Hit Dice cumulative step, PLUS anything that step makes legal.
   //
   // The ladder step alone is right for everything the character already owns — that independence is the

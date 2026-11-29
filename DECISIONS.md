@@ -10,6 +10,38 @@
 
 ## Index
 
+## D-GH-2026-11-29-keep-name-on-blank-save — a stand-in name never replaces a real one on save
+- Fixed in `saveCharacter()` (js/sync.js), not in the tools' call sites: both tools pass `name||'Character'`, and a character with no name event builds with a blank name. Full record: `decisions/2026/D-GH-2026-11-29-keep-name-on-blank-save.md`.
+## D-GH-2026-11-29-tavern-brawler-improvised — Tavern Brawler is unbarred and grants improvised weapons free (rules v0.390)
+- Owner (2026-11-29, AQ): make the art give the proficiency its text promises, and fix the text. Free with the art; no separate 3 AP.
+  Full record: `decisions/2026/D-GH-2026-11-29-tavern-brawler-improvised.md`.
+
+## D-GH-2026-11-26-creation-score-refund — scores can be changed freely until creation is locked (rules v0.389)
+- Owner (2026-11-26): raising and lowering a score during creation returns the AP in full; after the lock nothing is lowered or refunded. Replaces the before-lock part of D-GH-2026-10-29-no-purchase-refunds.
+  Full record: `decisions/2026/D-GH-2026-11-26-creation-score-refund.md`.
+## D-GH-2026-10-29-roll-lock-then-spend-steps — a rolled remainder becomes in-play purchases, spent without a dialog (PR 1 of 2)
+- The pure half of roll-lock-then-spend: a build-to-steps planner that refuses rather than return a partial list, an unattended mode of the post-lock append that skips (never accepts for the player) anything a dialog would have asked, and a roller trace hook. Undo after Accept will be one frame, not one purchase — flagged for PR 2.
+  Full record: `decisions/2026/D-GH-2026-10-29-roll-lock-then-spend-steps.md`.
+## D-GH-2026-10-29-no-purchase-refunds — lowering a raised ability score gives no AP back (rules v0.388)
+- The engine keeps the highest score each ability has held and prices a score as the part below 10 plus the climb to its highest point, so a lowering above 10 refunds nothing and a dump below 10 still pays out. Seven live logs' compute() totals move (the four known characters, two DM copies, one more DM copy); frozen ledgers are untouched. Guide paragraph in both copies; fixtures EV-041..046.
+  Full record: `decisions/2026/D-GH-2026-10-29-no-purchase-refunds.md`.
+## D-GH-2026-10-27-dm-console-award-seal — the campaign-wide Award AP tile locks history; the per-character form no longer awards AP
+- The tile gains an "and lock history" tick, ticked by default, going through `award_ap_and_seal()` per character (fresh key per click); only characters that have FINISHED creation are sealed (provisional — owner to confirm), the rest are awarded only, and one failure does not stop the others. The per-character form drops its AP amount and tick; gold, bonus time and the standalone Lock history stay.
+  Full record: `decisions/2026/D-GH-2026-10-27-dm-console-award-seal.md`.
+## D-GH-2026-10-25-free-subclass-bare-pick — a free-subclass pick holds no slot until something is bought from it (rules v0.387)
+- Owner decision N3: the engine now honours `freeSub[cls]` only when that subclass has a counted ability or spell list; otherwise the first subclass actually used is the free one (was: a bare pick kept the slot and the real subclass paid the 15 AP unlock). Live blast radius measured first: 0 totals move. Guide sentence added in both copies; CharGen deliberately NOT changed (the dropdown is form state) — owner to confirm.
+  Full record: `decisions/2026/D-GH-2026-10-25-free-subclass-bare-pick.md`.
+## D-GH-2026-10-25-strict-language-note-match — a plain language name is listed when the campaign's list entry carries a "(note)"
+- `isListed()` also matches a list entry with its TRAILING bracket groups removed ("Haldeni" for "Haldeni (default)"); the exact match stays, the plain name is stored as typed (provisional — owner to confirm). Not a rules change: `compute()` never reads a language name, so no `DATA.version` bump and no guide edit.
+  Full record: `decisions/2026/D-GH-2026-10-25-strict-language-note-match.md`.
+## D-GH-2026-10-27-server-freeze-houserules-gold — stage 3 of the server freeze: houseRules and gold are protected after a lock
+- `pact_patch_exempt_keys()` now returns {appearance}: `compute()` prices `houseRules` and `gold`, so a modified client can no longer rewrite them in place on a locked, sealed or awarded character (appending stays allowed). Measured on live first: 452 saved pairs from locked/sealed rows, none touched either field; no character has ever carried a `gold` value. Also records the Amble re-check and observed honest campaign saves.
+  Full record: `decisions/2026/D-GH-2026-10-27-server-freeze-houserules-gold.md`.
+
+## D-GH-2026-10-25-server-negative-cost-after-lock — the database refuses a player-added negative cost on a campaign character
+- A new trigger refuses a NEW negative-cost `buy` (cat not drawback/patch/mbound/dbound) or `names` event, and a binding below the engine's flat -2, on a campaign character written by a non-DM. Separate trigger, not an edit to the house-rules grants guard; the 2 lives in `pact_binding_grant_max()` and CI checks it against the engine. Live measurement: zero such events exist. Residual: events stored before a solo character joined a campaign.
+  Full record: `decisions/2026/D-GH-2026-10-25-server-negative-cost-after-lock.md`.
+
 ## D-GH-2026-10-22-xss-unescaped-build-fields — numeric build fields are coerced in the fold, and every render site is escaped too
 - Accepted 2026-10-22. A hostile LOG `patch` event could leave HTML in `hd`/`languages`/`ki`/`sorcery`/`hardy`/`tough`/`attune`/tradition `rank`/`slots[]`, and several tool render sites concatenated them raw (stored XSS reaching a DM or a link recipient). Deep fix: `foldBuild()` coerces them with compute()'s own rules (no mechanics change, no version bump); shallow fix: those sites now `Number()`/`esc()`, and CharGen `addRow` escapes unknown subabil/subbundle presets.
   Full record: `decisions/2026/D-GH-2026-10-22-xss-unescaped-build-fields.md`.

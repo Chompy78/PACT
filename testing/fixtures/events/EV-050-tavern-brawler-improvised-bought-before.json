@@ -1,0 +1,43 @@
+{
+ "description": "tavern-brawler-improvised: improvised bought for 3 AP before the art: the derived total counts it once, free, so the art adds only its 4 AP (total 4); the frozen ledger keeps the 3 AP paid, pinned in tavern-brawler-grant-ci.mjs",
+ "baseSnapshot": {
+  "name": "Brawler Test",
+  "budget": 0,
+  "originClass": "Fighter",
+  "species": "Human",
+  "inPlay": true
+ },
+ "events": [
+  {
+   "type": "award",
+   "amount": 40,
+   "seq": 1
+  },
+  {
+   "type": "buy",
+   "cat": "wprof",
+   "payload": {
+    "wp": {
+     "simple": false,
+     "martial": 0,
+     "allMartial": false,
+     "improvised": true
+    }
+   },
+   "cost": 3,
+   "seq": 2
+  },
+  {
+   "type": "buy",
+   "cat": "art",
+   "payload": {
+    "v": "Tavern Brawler"
+   },
+   "cost": 4,
+   "seq": 3
+  }
+ ],
+ "_expect": {
+  "total": 4
+ }
+}
