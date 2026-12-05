@@ -481,6 +481,22 @@ Run the decision record's "Live post-apply spot-check" checks 2–5:
 note is removed from `chore/character-images-orphan-sweep` in `docs/TASK_BOARD_NEXT.md`.
 
 
+## chore/branch-preview-tile-check — owner checks the Branch Preview tile on the home dashboard — TODO
+**Effort:** low · **Risk:** low — a check only; but a loaded branch uses the real database, so don't save test changes to real characters.
+
+```text
+The home dashboard tile "PACT Branch Preview" (admins only) points to port 8737 on the server's Tailscale
+address. On 2026-12-01 nothing was listening there. The preview is started by hand
+(`node dev/branch-preview/server.mjs`, see dev/branch-preview/README.md), so this may be expected.
+Check:
+  1. Start it, open the tile from a device on Tailscale, and load one branch.
+  2. Decide: keep the tile as is, have the preview run all the time, or remove the tile.
+The tile lives outside this repo (home dashboard, /data/services/home-dashboard/html/index.html); changing it
+is a home-server task.
+```
+**Done when:** the tile has been tried with the preview running, and the keep / always-run / remove choice is recorded.
+
+
 # Conventions
 - One task per branch/commit; re-open `engine-parity.html` after each.
 - Keep `js/engine.js` off-limits unless a task targets it.

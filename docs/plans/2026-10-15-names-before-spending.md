@@ -86,7 +86,7 @@ The behaviours in Verification all pass in both tools, the DM switch saves and r
 - Write the answer as a `.md` file named `names-before-spending-review-<model>.md`.
 
 ## Review outcome
-Round 1 (2026-10-15): one API reviewer, called as `gemini-3.8-flash`, which labelled itself "Gemini 2.5 Flash" (self-ID wrong). Filed at `z-cold/processed/2026-10-15-gemini-names-before-spending-plan.md` (local only, git-ignored).
+Round 1 (2026-10-15): one API reviewer, called as `gemini-3.8-flash`, which labelled itself "Gemini 2.5 Flash" (self-ID wrong). Archived at `docs/plans/cold-reviews/2026-10-15-gemini-3.8-flash-names-before-spending.md` (relocated from `z-cold/processed/` on 2026-11-29).
 - Accepted and applied: helper split into `allNameableSlots` + `unnamedChoices` (my wording made the dialog depend on blanks only); verification test rewritten; names-event exemption stated (verified: `saveNames` bypasses `buy`/`purchaseLegality`); spend-path inventory added.
 - Accepted, not yet applied (needs owner): deadlock answer; no-campaign characters; DM release notice; split into two plans.
 - Verified in code: Live Sheet `buy()` is the one buy chokepoint and already has a pre-purchase bar (`_lsBarGrant`), a precedent for where the gate goes.

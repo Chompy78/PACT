@@ -566,6 +566,18 @@
   .cfvalrow:last-child{margin-bottom:0}
   .cfvalrow .cfvlbl{font-size:11px;color:var(--muted);flex:0 0 auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .cfvalrow .cfvin{flex:1 1 100px;min-width:0}
+  /* feat/dm-custom-field-bands: colour bands on a NUMBER custom field (value ranges -> name, colour, effect). */
+  .customfielddefs .cfbandrow{display:flex;gap:8px;margin:-2px 0 8px;align-items:flex-start}
+  .customfielddefs .cfbandrow .cftype{visibility:hidden}
+  .customfielddefs .cf-bands{flex:1 1 220px;min-width:0;font-size:11px;font-family:ui-monospace,Consolas,monospace;line-height:1.35;resize:vertical}
+  .cfband{display:inline-block;padding:1px 8px;border-radius:10px;border:1px solid rgba(0,0,0,.28);font-weight:700;cursor:pointer;line-height:1.25;max-width:100%}
+  .cfband .cfb-name{display:block;font-size:9px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cfband:hover,.cfband:focus-visible,.cfband.pinned{box-shadow:0 0 0 2px var(--ink);outline:none}
+  #cfBandPop{position:fixed;z-index:9999;max-width:300px;padding:9px 11px;border-radius:8px;background:var(--paper);color:var(--ink);border:2px solid var(--line);box-shadow:0 4px 18px rgba(0,0,0,.35);font-size:12px;line-height:1.4;display:none;pointer-events:none}
+  #cfBandPop.pinned{pointer-events:auto}
+  #cfBandPop .cfp-head{font-weight:700;margin-bottom:3px}
+  #cfBandPop .cfp-sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;border:1px solid rgba(0,0,0,.3);vertical-align:-1px}
+  #cfBandPop .cfp-foot{margin-top:5px;font-size:10px;color:var(--muted)}
   /* ---- archived-campaign peek (feat/archived-campaign-peek) ----
      An archived campaign is openable read-only, so the panel needs to say so loudly: greyed controls
      alone read as "broken", not as "deliberately locked". The banner is the state's only unambiguous
@@ -1116,11 +1128,13 @@ window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;L('un
                   <div class="lbl">Up to 4 fields shown on every roster card — 2 numeric, 2 text <button type="button" class="infobtn" title="Definitions are campaign-wide, shared by the whole roster — name a field here once and every character gets it. Each field defaults to DM-only ('Visible to players' off); tick it on to also let it show wherever a player views their own character. This only sets the field's name and visibility — set each character's actual value from that character's DM tools below. Leave a name blank to remove that field.">ⓘ</button></div>
                   <div class="customfielddefs" id="ruleCustomFields">
                     <div class="cfrow"><span class="cftype">Number 1</span><input class="field cf-label" type="text" data-slot="num1" placeholder="e.g. Renown" maxlength="40"><label class="cfvis"><input type="checkbox" class="cf-visible" data-slot="num1"> Visible to players</label></div>
+                    <div class="cfbandrow"><span class="cftype">&nbsp;</span><textarea class="field cf-bands" data-slot="num1" rows="2" spellcheck="false" placeholder="Optional colour bands, one per line:  from | name | #colour | effect&#10;e.g.  10 | Tarnished | #b8860b | Disadvantage with unfamiliar animals"></textarea></div>
                     <div class="cfrow"><span class="cftype">Number 2</span><input class="field cf-label" type="text" data-slot="num2" placeholder="e.g. Faction standing" maxlength="40"><label class="cfvis"><input type="checkbox" class="cf-visible" data-slot="num2"> Visible to players</label></div>
+                    <div class="cfbandrow"><span class="cftype">&nbsp;</span><textarea class="field cf-bands" data-slot="num2" rows="2" spellcheck="false" placeholder="Optional colour bands, one per line:  from | name | #colour | effect&#10;e.g.  10 | Tarnished | #b8860b | Disadvantage with unfamiliar animals"></textarea></div>
                     <div class="cfrow"><span class="cftype">Text 1</span><input class="field cf-label" type="text" data-slot="text1" placeholder="e.g. Contact" maxlength="40"><label class="cfvis"><input type="checkbox" class="cf-visible" data-slot="text1"> Visible to players</label></div>
                     <div class="cfrow"><span class="cftype">Text 2</span><input class="field cf-label" type="text" data-slot="text2" placeholder="e.g. Notes" maxlength="40"><label class="cfvis"><input type="checkbox" class="cf-visible" data-slot="text2"> Visible to players</label></div>
                   </div>
-                  <div class="grantnote">Saved with the “Save rules” button below, same as the other campaign-wide settings on this panel.</div>
+                  <div class="grantnote">Number fields can have <b>colour bands</b>: one line each, <code>from | name | #colour | effect</code>. A value takes the band with the highest “from” it reaches (below the lowest, it takes the lowest band). Hovering or clicking the coloured value shows the name and effect. Saved with the “Save rules” button below, same as the other campaign-wide settings on this panel.</div>
                 </div>
               </div>
             </details>
@@ -1461,7 +1475,7 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
 (function(){
   "use strict";
   var LS_KEY = 'pactDMConsole_v1';
-  var TOOL_VERSION = 'v1.728';   // console build version — bump on each non-trivial change
+  var TOOL_VERSION = 'v1.729';   // console build version — bump on each non-trivial change
   var roster = [];        // locally-imported .json files — [{id, fileName, summary, raw}]
   var cloudRoster = [];   // the currently-selected campaign's live cloud characters — never persisted
                           // to localStorage (always re-fetched on campaign select/refresh); see loadRoster().
@@ -1507,6 +1521,82 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
   // closure can't see the campaign-settings script's own copy, a separate <script> block/IIFE) rather
   // than plumbed across the window seam — it's a static constant, not campaign state.
   var CUSTOM_FIELD_SLOTS = ['num1','num2','text1','text2'];
+  // feat/dm-custom-field-bands: a number field may carry def.bands = [{min,label,color,note}] (sorted by min).
+  // cfBandFor picks the band for a value (the highest `min` it reaches; below the lowest, the lowest band);
+  // cfValueHTML renders the value as a coloured chip. Hover shows the name and effect, click pins it.
+  // The colour is re-checked here (it comes from the campaign's rules JSON) and the text is escaped.
+  var CF_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+  function cfBandFor(def, v){
+    if(!def || !Array.isArray(def.bands) || !def.bands.length || v==null || v==='') return null;
+    var n = Number(v); if(!isFinite(n)) return null;
+    var hit = def.bands[0];
+    for(var i=0;i<def.bands.length;i++){ if(n >= Number(def.bands[i].min)) hit = def.bands[i]; }
+    return hit;
+  }
+  function cfInk(hex){
+    var h = hex.slice(1); if(h.length===3) h = h.replace(/./g, '$&$&');
+    var r=parseInt(h.slice(0,2),16), g=parseInt(h.slice(2,4),16), b=parseInt(h.slice(4,6),16);
+    return (0.299*r + 0.587*g + 0.114*b) > 150 ? '#1b1b1b' : '#ffffff';
+  }
+  function cfValueHTML(def, v){
+    var band = cfBandFor(def, v);
+    var raw = (v==null || v==='') ? '—' : String(v);
+    if(!band) return esc(raw);
+    var col = CF_HEX.test(band.color||'') ? band.color : '';
+    return '<span class="cfband" tabindex="0" role="button" data-bl="'+esc(band.label||'')+'" data-bn="'+esc(band.note||'')+'" data-bc="'+esc(col)+'"' +
+      ' data-bf="'+esc(def.label||'')+'" data-bv="'+esc(raw)+'"' +
+      (col ? ' style="background:'+col+';color:'+cfInk(col)+'"' : '') + '>' + esc(raw) +
+      (band.label ? '<span class="cfb-name">'+esc(band.label)+'</span>' : '') + '</span>';
+  }
+  (function wireCfBandPopover(){
+    var pop = null, pinnedEl = null;
+    function ensure(){
+      if(pop) return pop;
+      pop = document.createElement('div'); pop.id = 'cfBandPop'; document.body.appendChild(pop);
+      return pop;
+    }
+    function show(el, pin){
+      var p = ensure();
+      var col = el.getAttribute('data-bc'), note = el.getAttribute('data-bn');
+      p.innerHTML = '<div class="cfp-head"><span class="cfp-sw"'+(col?' style="background:'+esc(col)+'"':'')+'></span>' +
+        esc(el.getAttribute('data-bf'))+' '+esc(el.getAttribute('data-bv'))+' — '+esc(el.getAttribute('data-bl')||'band')+'</div>' +
+        '<div>'+(note ? esc(note) : '<span style="color:var(--muted)">No effect written for this band.</span>')+'</div>' +
+        (pin ? '<div class="cfp-foot">Click again or press Esc to close.</div>' : '');
+      p.classList.toggle('pinned', !!pin);
+      p.style.display = 'block';
+      var r = el.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+      var left = Math.max(8, Math.min(window.innerWidth - pw - 8, r.left + r.width/2 - pw/2));
+      var top = r.bottom + 8; if(top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 8);
+      p.style.left = left+'px'; p.style.top = top+'px';
+    }
+    function hide(){ if(pop) pop.style.display = 'none'; if(pinnedEl){ pinnedEl.classList.remove('pinned'); pinnedEl = null; } }
+    document.addEventListener('mouseover', function(e){
+      var el = e.target.closest ? e.target.closest('.cfband') : null;
+      if(el && !pinnedEl) show(el, false);
+    });
+    document.addEventListener('mouseout', function(e){
+      var el = e.target.closest ? e.target.closest('.cfband') : null;
+      if(el && !pinnedEl && pop) pop.style.display = 'none';
+    });
+    document.addEventListener('focusin', function(e){
+      var el = e.target.closest ? e.target.closest('.cfband') : null;
+      if(el && !pinnedEl) show(el, false);
+    });
+    document.addEventListener('click', function(e){
+      var el = e.target.closest ? e.target.closest('.cfband') : null;
+      if(el){
+        e.stopPropagation();
+        if(pinnedEl === el){ hide(); return; }
+        hide(); pinnedEl = el; el.classList.add('pinned'); show(el, true);
+        return;
+      }
+      if(pinnedEl && !(e.target.closest && e.target.closest('#cfBandPop'))) hide();
+    }, true);
+    document.addEventListener('keydown', function(e){
+      if(e.key === 'Escape') hide();
+      if((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('cfband')){ e.preventDefault(); e.target.click(); }
+    });
+  })();
 
   // Painted here AND again in _dmBoot(). This line runs at parse time, before the deferred module fires
   // engine-ready and before _dmBoot() sets RULES from DATA.version — so on its own it showed the
@@ -2375,6 +2465,7 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
       var def = cfDefs[slot];
       if(!def || !def.label) return false;
       var v = cfVals[slot];
+      if(cfBandFor(def, v)) return [def.label, cfValueHTML(def, v), true];   // coloured band chip (raw HTML)
       return [def.label, (v==null || v==='') ? '—' : v];
     }
     var statCells = [
@@ -2560,7 +2651,8 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
       if(!def || !def.label) return;
       out.push({ key:'cf_'+slot, label:def.label+(def.visible?' 👁':''), disp:function(rec){
         var v = rec.dm && rec.dm.customFields ? rec.dm.customFields[slot] : null;
-        return (v==null||v==='') ? '<span class="flag-none">—</span>' : esc(String(v));
+        if(v==null||v==='') return '<span class="flag-none">—</span>';
+        return cfBandFor(def, v) ? cfValueHTML(def, v) : esc(String(v));
       }});
     });
     return out;
@@ -4571,14 +4663,38 @@ document.addEventListener('campaign-ready', function () {
   // no label is dropped on save (that's how a DM removes a field), so on load an absent slot just shows
   // blank/unchecked defaults rather than special-casing "never configured" vs "cleared".
   var CUSTOM_FIELD_SLOTS = ['num1','num2','text1','text2'];
+  // feat/dm-custom-field-bands: optional colour bands on a number field, stored as def.bands =
+  // [{min, label, color, note}] sorted by min. One textarea line each: "from | name | #colour | effect".
+  var CF_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+  function parseBandLines(text){
+    var out = [];
+    String(text || '').split('\n').forEach(function(line){
+      if(!line.trim() || out.length >= 20) return;
+      var parts = line.split('|');
+      var min = parseFloat(parts[0]);
+      if(!isFinite(min)) return;
+      var colour = (parts[2] || '').trim();
+      out.push({ min: min, label: (parts[1] || '').trim().slice(0, 40), color: CF_HEX.test(colour) ? colour : '',
+                 note: parts.slice(3).join('|').trim().slice(0, 600) });
+    });
+    out.sort(function(a, b){ return a.min - b.min; });
+    return out;
+  }
+  function formatBandLines(bands){
+    return (Array.isArray(bands) ? bands : []).map(function(b){
+      return [b.min, b.label || '', b.color || '', b.note || ''].join(' | ');
+    }).join('\n');
+  }
   function loadCustomFieldDefsIntoPanel(customFields){
     var cf = customFields || {};
     CUSTOM_FIELD_SLOTS.forEach(function(slot){
       var def = cf[slot] || {};
       var labelEl = document.querySelector('#ruleCustomFields .cf-label[data-slot="'+slot+'"]');
       var visEl = document.querySelector('#ruleCustomFields .cf-visible[data-slot="'+slot+'"]');
+      var bandEl = document.querySelector('#ruleCustomFields .cf-bands[data-slot="'+slot+'"]');
       if(labelEl) labelEl.value = def.label || '';
       if(visEl) visEl.checked = !!def.visible;
+      if(bandEl) bandEl.value = formatBandLines(def.bands);
     });
     renderCustomFieldsSummary(cf);
   }
@@ -4590,6 +4706,9 @@ document.addEventListener('campaign-ready', function () {
       var label = labelEl ? labelEl.value.trim() : '';
       if(!label) return;   // blank name = field not defined (also how a DM removes one on save)
       out[slot] = { label: label, type: (slot.indexOf('num')===0 ? 'number' : 'text'), visible: !!(visEl && visEl.checked) };
+      var bandEl = document.querySelector('#ruleCustomFields .cf-bands[data-slot="'+slot+'"]');
+      var bands = (slot.indexOf('num')===0 && bandEl) ? parseBandLines(bandEl.value) : [];
+      if(bands.length) out[slot].bands = bands;
     });
     return out;
   }
