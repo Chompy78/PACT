@@ -497,6 +497,16 @@ is a home-server task.
 **Done when:** the tile has been tried with the preview running, and the keep / always-run / remove choice is recorded.
 
 
+## Blank-name leftovers and Tavern Brawler on the DM Console — TODO
+Branch fix/blank-name-leftovers. **Effort:** low · **Risk:** low — repairing a stored name needs the owner's yes.
+
+```text
+(1) The Live Sheet still builds a blank name for a sheet with no name event (#726 only protects the cloud name).
+(2) Find older sheets already saved as "Character" and propose their real names to the owner; change nothing without a yes.
+(3) Show Tavern Brawler's free improvised-weapon proficiency (#727) in the DM Console.
+```
+**Done when:** a sheet with no name event keeps its name in the Live Sheet (tested), the older sheets are listed for the owner, and the DM Console shows the grant.
+
 # Conventions
 - One task per branch/commit; re-open `engine-parity.html` after each.
 - Keep `js/engine.js` off-limits unless a task targets it.
