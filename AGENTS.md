@@ -7,6 +7,17 @@ PACT is a static, vanilla-JS tabletop-RPG tool suite — no frameworks, no build
 On GitHub Pages at https://chompy78.github.io/PACT/ (served from the `main` branch root; `preview`
 is staging and promotes into `main`).
 
+## Ultimate goal
+
+Players and the DM can build and run characters that follow the current rules, and no character is lost or
+changed without warning when those rules change.
+
+**Project level: Open.** The four action levels apply as they are. The levels are explained on the Autogoal
+risk levels page in the home-server-setup project.
+
+Every task, plan and decision brief is checked against this goal. Work that does not move it is flagged to
+park or drop. Agreed by John, 26 December 2026.
+
 ## Active Priorities
 <!-- Lets an agent start from current focus WITHOUT reading the task board; cached, so ~free after
      turn one. Keep it short, refresh when focus shifts, prune when stale (stale is worse than empty). The
