@@ -15,8 +15,11 @@ changed without warning when those rules change.
 **Project level: Open.** The four action levels apply as they are. The levels are explained on the Autogoal
 risk levels page in the home-server-setup project.
 
-Every task, plan and decision brief is checked against this goal. Work that does not move it is flagged to
-park or drop. Agreed by John, 26 December 2026.
+Action levels: 1 just do it, 2 do it and tell John, 3 ready for John's yes, 4 John does it. The stricter of
+the action level and the project level wins.
+
+Check every task, plan and decision brief against this goal. Flag work that does not help reach it, so John
+can park or drop it. Agreed by John, 26 December 2026.
 
 ## Active Priorities
 <!-- Lets an agent start from current focus WITHOUT reading the task board; cached, so ~free after
