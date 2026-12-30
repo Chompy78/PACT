@@ -89,5 +89,17 @@ eq('15 -> Warm', R.cfBandFor(nd, 15).label, 'Warm');
 eq('99 -> Kind', R.cfBandFor(nd, 99).label, 'Kind');
 eq('only down bands, value above all -> none', R.cfBandFor({ label: 'x', bands: P.parseBandLines('<= -30 | Cruel') }, 5), null);
 eq('unicode ≤ accepted', P.parseBandLines('\u2264 -30 | Cruel')[0].dir, 'down');
+
+// ---- minus signs and unreadable lines ----
+eq('U+2212 minus is read as -', P.parseBandLines('\u221230 | Low')[0].min, -30);
+eq('en dash read as -', P.parseBandLines('\u201330 | Low')[0].min, -30);
+eq('U+2212 after <= is read', P.parseBandLines('<= \u221230 | Cruel')[0].min, -30);
+const sk = [];
+const got = P.parseBandLines('10 | Ok\nabc | Bad\n\n  <= x | Worse\n20 | Fine', sk);
+eq('good lines kept around bad ones', got.map(b => b.min), [10, 20]);
+eq('bad lines reported, blanks not', sk, ['abc | Bad', '<= x | Worse']);
+eq('no skipped array still works', P.parseBandLines('abc').length, 0);
+const sk2 = []; P.parseBandLines(Array.from({ length: 22 }, (_, i) => i + ' | n' + i).join('\n'), sk2);
+eq('lines past the 20 cap are reported', sk2.length, 2);
 console.log(failed ? failed + ' FAILED' : 'all passed');
 process.exit(failed ? 1 : 0);

@@ -4677,17 +4677,22 @@ document.addEventListener('campaign-ready', function () {
   // feat/dm-custom-field-bands: optional colour bands on a number field, stored as def.bands =
   // [{min, label, color, note, dir?}] sorted by min. One textarea line each: "from | name | #colour | effect";
   // a leading "<=" on the first part makes a down band (dir:'down').
+  // skipped (optional array): every non-blank line that could not be read is pushed here as written, so the caller can
+  // tell the DM instead of dropping it silently. A real minus sign (U+2212) or a dash typed by a phone keyboard
+  // (en/em/figure dash, small/full-width minus) in the number part counts as '-'.
   var CF_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
-  function parseBandLines(text){
+  function parseBandLines(text, skipped){
     var out = [];
+    function skip(line){ if(Array.isArray(skipped)) skipped.push(line.trim()); }
     String(text || '').split('\n').forEach(function(line){
-      if(!line.trim() || out.length >= 20) return;
+      if(!line.trim()) return;
+      if(out.length >= 20){ skip(line); return; }
       var parts = line.split('|');
-      var head = parts[0].trim(), down = false;
+      var head = parts[0].trim().replace(/[\u2212\u2012\u2013\u2014\uFE63\uFF0D]/g, '-'), down = false;
       var dm = /^(?:<=|\u2264)\s*(.*)$/.exec(head);
       if(dm){ down = true; head = dm[1]; }
       var min = parseFloat(head);
-      if(!isFinite(min)) return;
+      if(!isFinite(min)){ skip(line); return; }
       var colour = (parts[2] || '').trim();
       var band = { min: min, label: (parts[1] || '').trim().slice(0, 40), color: CF_HEX.test(colour) ? colour : '',
                    note: parts.slice(3).join('|').trim().slice(0, 600) };
@@ -4715,7 +4720,7 @@ document.addEventListener('campaign-ready', function () {
     });
     renderCustomFieldsSummary(cf);
   }
-  function collectCustomFieldDefs(){
+  function collectCustomFieldDefs(skipped){
     var out = {};
     CUSTOM_FIELD_SLOTS.forEach(function(slot){
       var labelEl = document.querySelector('#ruleCustomFields .cf-label[data-slot="'+slot+'"]');
@@ -4724,7 +4729,7 @@ document.addEventListener('campaign-ready', function () {
       if(!label) return;   // blank name = field not defined (also how a DM removes one on save)
       out[slot] = { label: label, type: (slot.indexOf('num')===0 ? 'number' : 'text'), visible: !!(visEl && visEl.checked) };
       var bandEl = document.querySelector('#ruleCustomFields .cf-bands[data-slot="'+slot+'"]');
-      var bands = (slot.indexOf('num')===0 && bandEl) ? parseBandLines(bandEl.value) : [];
+      var bands = (slot.indexOf('num')===0 && bandEl) ? parseBandLines(bandEl.value, skipped) : [];
       if(bands.length) out[slot].bands = bands;
     });
     return out;
@@ -5819,6 +5824,7 @@ document.addEventListener('campaign-ready', function () {
   }
   document.getElementById('ruleSaveBtn').addEventListener('click', async function(){
     if(!currentCampId) return;
+    var _cfSkipped = [];   // band lines the parser could not read (reported after the save)
     var rules = {
       bannedSpecies: getRuleGridChecked('ruleBannedSpecies'),
       bannedOriginSpecies: getRuleGridChecked('ruleBannedOriginSpecies'),
@@ -5883,7 +5889,7 @@ document.addEventListener('campaign-ready', function () {
       enforceApBudget: enforceChk.checked,
       // feat/dm-custom-character-fields (D-GH-2026-08-10) — {num1,num2,text1,text2} definitions, each
       // {label,type,visible}. Same "one shared Save rules button" flow as everything else here.
-      customFields: collectCustomFieldDefs()
+      customFields: collectCustomFieldDefs(_cfSkipped)
     };
     if(_peekBlocks()) return;
     ruleSaveStatus.textContent = 'Saving…';
@@ -5893,6 +5899,7 @@ document.addEventListener('campaign-ready', function () {
       rules = _rulesKeepChr(rules, camp);   // charHouseRules is not this button's to write — keep the cached copy
       if(camp) camp.rules = rules;
       ruleSaveStatus.textContent = 'Saved.';
+      if(_cfSkipped.length) ruleSaveStatus.textContent = 'Saved, but '+_cfSkipped.length+' colour-band line'+(_cfSkipped.length>1?'s were':' was')+' not understood and left out: '+_cfSkipped.map(function(l){ return '\u201c'+l.slice(0,40)+'\u201d'; }).join(', ')+'. A line starts with a number (or <= number), then | name | #colour | effect.';
       _renderPlayerCodeGrant();   // the code's advertised grant must follow the save that changed it
       renderCustomFieldsSummary(rules.customFields);
       // Roster cards (and the DM-tools value editors on each of them) read field labels/visibility off
