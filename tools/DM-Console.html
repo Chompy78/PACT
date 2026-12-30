@@ -1134,7 +1134,7 @@ window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;L('un
                     <div class="cfrow"><span class="cftype">Text 1</span><input class="field cf-label" type="text" data-slot="text1" placeholder="e.g. Contact" maxlength="40"><label class="cfvis"><input type="checkbox" class="cf-visible" data-slot="text1"> Visible to players</label></div>
                     <div class="cfrow"><span class="cftype">Text 2</span><input class="field cf-label" type="text" data-slot="text2" placeholder="e.g. Notes" maxlength="40"><label class="cfvis"><input type="checkbox" class="cf-visible" data-slot="text2"> Visible to players</label></div>
                   </div>
-                  <div class="grantnote">Number fields can have <b>colour bands</b>: one line each, <code>from | name | #colour | effect</code>. A value takes the band with the highest “from” it reaches (below the lowest, it takes the lowest band). Hovering or clicking the coloured value shows the name and effect. Saved with the “Save rules” button below, same as the other campaign-wide settings on this panel.</div>
+                  <div class="grantnote">Number fields can have <b>colour bands</b>: one line each, <code>from | name | #colour | effect</code>. A value takes the band with the highest “from” it reaches (below the lowest, it takes the lowest band). For <b>negative</b> scales write a down band with <code>&lt;=</code>, e.g. <code>&lt;= -30 | Cruel | #8b0000 | effect</code>: it applies when the value is at or below -30, and the nearest such line above the value wins (-35 with lines at -60 and -30 takes the -30 line). Use a real minus sign or a plain hyphen, both work. Hovering or clicking the coloured value shows the name and effect. Saved with the “Save rules” button below, same as the other campaign-wide settings on this panel.</div>
                 </div>
               </div>
             </details>
@@ -1522,15 +1522,26 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
   // than plumbed across the window seam — it's a static constant, not campaign state.
   var CUSTOM_FIELD_SLOTS = ['num1','num2','text1','text2'];
   // feat/dm-custom-field-bands: a number field may carry def.bands = [{min,label,color,note}] (sorted by min).
-  // cfBandFor picks the band for a value (the highest `min` it reaches; below the lowest, the lowest band);
+  // cfBandFor picks the band for a value (the highest `min` it reaches; below the lowest, the lowest band; a band
+  // with dir:'down' instead applies at or below its `min`, nearest threshold above the value wins);
   // cfValueHTML renders the value as a coloured chip. Hover shows the name and effect, click pins it.
   // The colour is re-checked here (it comes from the campaign's rules JSON) and the text is escaped.
   var CF_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
   function cfBandFor(def, v){
     if(!def || !Array.isArray(def.bands) || !def.bands.length || v==null || v==='') return null;
     var n = Number(v); if(!isFinite(n)) return null;
-    var hit = def.bands[0];
-    for(var i=0;i<def.bands.length;i++){ if(n >= Number(def.bands[i].min)) hit = def.bands[i]; }
+    // Down bands (a line written "<= -30 | name | ..." is stored with dir:'down'): applies when the value is AT OR BELOW
+    // its threshold; of those that apply the nearest threshold above the value wins (-35 with down bands at -60 and -30
+    // takes the -30 one). Down bands win over the ordinary ones; with none, the original rule below runs unchanged.
+    var down = null, first = null;
+    for(var j=0;j<def.bands.length;j++){
+      var b = def.bands[j];
+      if(b && b.dir === 'down'){ if(n <= Number(b.min) && (!down || Number(b.min) < Number(down.min))) down = b; }
+      else if(!first) first = b;
+    }
+    if(down) return down;
+    var hit = first;
+    for(var i=0;i<def.bands.length;i++){ var u = def.bands[i]; if(u && u.dir !== 'down' && n >= Number(u.min)) hit = u; }
     return hit;
   }
   function cfInk(hex){
@@ -4664,25 +4675,31 @@ document.addEventListener('campaign-ready', function () {
   // blank/unchecked defaults rather than special-casing "never configured" vs "cleared".
   var CUSTOM_FIELD_SLOTS = ['num1','num2','text1','text2'];
   // feat/dm-custom-field-bands: optional colour bands on a number field, stored as def.bands =
-  // [{min, label, color, note}] sorted by min. One textarea line each: "from | name | #colour | effect".
+  // [{min, label, color, note, dir?}] sorted by min. One textarea line each: "from | name | #colour | effect";
+  // a leading "<=" on the first part makes a down band (dir:'down').
   var CF_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
   function parseBandLines(text){
     var out = [];
     String(text || '').split('\n').forEach(function(line){
       if(!line.trim() || out.length >= 20) return;
       var parts = line.split('|');
-      var min = parseFloat(parts[0]);
+      var head = parts[0].trim(), down = false;
+      var dm = /^(?:<=|\u2264)\s*(.*)$/.exec(head);
+      if(dm){ down = true; head = dm[1]; }
+      var min = parseFloat(head);
       if(!isFinite(min)) return;
       var colour = (parts[2] || '').trim();
-      out.push({ min: min, label: (parts[1] || '').trim().slice(0, 40), color: CF_HEX.test(colour) ? colour : '',
-                 note: parts.slice(3).join('|').trim().slice(0, 600) });
+      var band = { min: min, label: (parts[1] || '').trim().slice(0, 40), color: CF_HEX.test(colour) ? colour : '',
+                   note: parts.slice(3).join('|').trim().slice(0, 600) };
+      if(down) band.dir = 'down';
+      out.push(band);
     });
     out.sort(function(a, b){ return a.min - b.min; });
     return out;
   }
   function formatBandLines(bands){
     return (Array.isArray(bands) ? bands : []).map(function(b){
-      return [b.min, b.label || '', b.color || '', b.note || ''].join(' | ');
+      return [(b.dir === 'down' ? '<= ' : '') + b.min, b.label || '', b.color || '', b.note || ''].join(' | ');
     }).join('\n');
   }
   function loadCustomFieldDefsIntoPanel(customFields){
