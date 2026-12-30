@@ -516,7 +516,7 @@
   #campPanel{flex:1 1 100%}
   #campAuthRow{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:13px}
   #campWho{flex:1;color:var(--muted);font-size:12px}
-  #campSel{width:100%;padding:7px 10px;border:1px solid rgba(255,255,255,.4);border-radius:8px;background:rgba(255,255,255,.96);color:var(--navy);font:inherit;font-size:13px;margin-bottom:8px}
+  #campSel{width:100%;min-height:44px;padding:7px 10px;border:1px solid rgba(255,255,255,.4);border-radius:8px;background:rgba(255,255,255,.96);color:var(--navy);font:inherit;font-size:16px;margin-bottom:8px;touch-action:manipulation}
   .codechip{display:flex;gap:6px;align-items:center;margin-bottom:5px}
   .codechip .lbl{font-size:11px;color:var(--muted);min-width:56px;flex-shrink:0}
   .codechip .field.ro{flex:1;font-size:11px;padding:0 7px;min-height:30px}
@@ -611,6 +611,32 @@
     text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
   .archname:hover,.archname:focus-visible{color:var(--blue);text-decoration-style:solid}
   /* ---- history modal ---- */
+  /* Session wrap-up: every PC's custom fields in one table (feat dm-console wrap-up). Stacks into cards on a phone. */
+  .wu-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center}
+  .wu-inner{background:var(--card);color:var(--ink);border-radius:12px;width:min(980px,96vw);max-height:92vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.3);padding:14px 16px;box-sizing:border-box}
+  .wu-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .wu-head h3{margin:0;color:var(--heading);flex:1 1 auto}
+  .wu-inner .btn,.wu-inner .wu-step{min-height:44px;min-width:44px}
+  .wu-grid{display:grid;gap:8px}
+  .wu-row,.wu-hrow{display:grid;grid-template-columns:var(--wu-cols);gap:10px;align-items:center}
+  .wu-hrow{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:700;padding:0 8px}
+  .wu-row{padding:8px;border:1px solid var(--line);border-radius:8px}
+  .wu-row.dirty{background:rgba(184,134,11,.16);border-color:#b8860b}
+  .wu-name{font-weight:700;overflow-wrap:anywhere}
+  .wu-name small{display:block;font-weight:400;color:var(--muted)}
+  .wu-cell{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+  .wu-cell .wu-in{flex:1 1 70px;min-width:0;min-height:44px;text-align:center;box-sizing:border-box}
+  .wu-cell textarea.wu-in{text-align:left;width:100%;min-height:64px;font-family:inherit;resize:vertical}
+  .wu-cell .wu-pill{flex:0 0 auto}
+  .wu-lbl{display:none;font-size:11px;color:var(--muted);width:100%}
+  .wu-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .wu-status.dirty{color:#b8860b;font-weight:700}
+  @media (max-width:700px){
+    .wu-hrow{display:none}
+    .wu-row{grid-template-columns:1fr}
+    .wu-lbl{display:block}
+    .wu-inner{width:100vw;max-height:100vh;border-radius:0}
+  }
   .hist-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center}
   .hist-modal .inner{background:var(--card);border-radius:12px;max-width:640px;width:94%;max-height:80vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.3);padding:16px 20px}
   .hist-modal table{width:100%;border-collapse:collapse;font-size:12px}
@@ -628,7 +654,7 @@ window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;L('un
 <header class="topbar">
   <a class="homelink" href="../index.html" aria-label="Back to PACT home">← Home</a>
   <h1><span class="dot"></span>PACT — DM Console</h1>
-  <div class="topactions"><button type="button" class="topbtn" id="viewToggle">▦ Table view</button><button type="button" class="topbtn" id="matrixBtn">📊 Skill Matrix</button><button type="button" class="topbtn" id="ledgerBtn">📒 AP Ledger</button><select id="dmThemeSel" onchange="dmSetTheme(this.value)" title="Theme"><option value="">Default</option><option value="dark">Dark mode</option><option value="dnd">D&amp;D / Parchment</option><option value="royal">Royal</option><option value="forest">Forest</option></select></div>
+  <div class="topactions"><button type="button" class="topbtn" id="viewToggle">▦ Table view</button><button type="button" class="topbtn" id="matrixBtn">📊 Skill Matrix</button><button type="button" class="topbtn" id="ledgerBtn">📒 AP Ledger</button><button type="button" class="topbtn" id="wrapBtn" title="Edit every player character's custom fields in one table">📝 Session wrap-up</button><select id="dmThemeSel" onchange="dmSetTheme(this.value)" title="Theme"><option value="">Default</option><option value="dark">Dark mode</option><option value="dnd">D&amp;D / Parchment</option><option value="royal">Royal</option><option value="forest">Forest</option></select></div>
 </header>
 <div class="subbar">
   <div class="summary" id="summary">No characters imported yet.</div>
@@ -1260,7 +1286,7 @@ window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;L('un
     </details>
   </div>
 
-  <div class="footnote">PACT DM Console <span id="toolVer"></span> · read-only roster viewer · rules engine <span id="rulesVer"></span> · <span id="lastEditedFoot"></span> · <a href="https://github.com/Chompy78/PACT/issues/new" target="_blank" rel="noopener" style="color:inherit">Report an issue</a></div>
+  <div class="footnote">PACT DM Console <span id="toolVer"></span> · roster viewer and DM editor · rules engine <span id="rulesVer"></span> · <span id="lastEditedFoot"></span> · <a href="https://github.com/Chompy78/PACT/issues/new" target="_blank" rel="noopener" style="color:inherit">Report an issue</a></div>
 </main>
 
 <script>
@@ -1785,6 +1811,11 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
 
   function summaryLine(){
     var n = roster.length;
+    if(!n && cloudRoster.length){
+      // a cloud campaign is loaded: say so, instead of the (false) "No characters imported yet."
+      var cAvail = cloudRoster.reduce(function(a,r){ return a + ((r.summary && r.summary.available)||0); }, 0);
+      return '<b>'+cloudRoster.length+'</b> campaign character'+(cloudRoster.length>1?'s':'')+' · <b>'+cAvail+'</b> AP available across the party';
+    }
     if(!n){ return 'No characters imported yet.'; }
     var totAvail = roster.reduce(function(a,r){ return a + (r.summary.available||0); }, 0);
     return '<b>'+n+'</b> character'+(n>1?'s':'') +
@@ -3457,6 +3488,120 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
   // Reads window._campBridge lazily (not captured at IIFE-parse time): that bridge is set by a later
   // `type="module"` script, but every handler here only ever runs from an actual click, which can't
   // happen before campaign-ready has already populated the roster — so it's always ready by then.
+  // ---- Session wrap-up: every player character's custom fields in one table, one "Save all" (reuses the merge-safe save) ----
+  var _wuShowNpcs = false;
+  function wrapUpClose(modal){
+    if(modal.querySelector('.wu-row.dirty') && !confirm('You have unsaved changes. Close without saving?')) return;
+    modal.remove();
+  }
+  function wrapUpOpen(){
+    var old = document.getElementById('wuModal'); if(old) old.remove();
+    var defs = (window._dmCampaignApRules && window._dmCampaignApRules.customFields) || {};
+    var slots = CUSTOM_FIELD_SLOTS.filter(function(sl){ return defs[sl] && defs[sl].label; });
+    var modal = document.createElement('div'); modal.id = 'wuModal'; modal.className = 'wu-modal';
+    function shell(inner){ modal.innerHTML = '<div class="wu-inner" role="dialog" aria-label="Session wrap-up">'+inner+'</div>'; }
+    if(!cloudRoster.length || !slots.length){
+      shell('<div class="wu-head"><h3>Session wrap-up</h3><button type="button" class="btn sm wu-close">Close</button></div>' +
+        '<p>'+(!cloudRoster.length ? 'Select a campaign with characters first.' : 'This campaign has no custom fields yet. Define them under Campaign Rules → Custom character fields.')+'</p>');
+      modal.addEventListener('click', function(e){ if(e.target===modal || (e.target.closest && e.target.closest('.wu-close'))) modal.remove(); });
+      document.body.appendChild(modal); return;
+    }
+    function recs(){ return cloudRoster.concat(_wuShowNpcs ? cloudNpcs : []); }
+    var cols = '1.1fr ' + slots.map(function(sl){ return slots.length && sl.indexOf('num')===0 ? '1.1fr' : '2fr'; }).join(' ');
+    function cellHTML(rec, sl){
+      var def = defs[sl], v = rec.dm && rec.dm.customFields ? rec.dm.customFields[sl] : null;
+      var lbl = '<span class="wu-lbl">'+esc(def.label)+'</span>';
+      if(sl.indexOf('num') !== 0)
+        return '<div class="wu-cell">'+lbl+'<textarea class="field wu-in" rows="2" data-slot="'+sl+'" data-orig="'+esc(v==null?'':v)+'">'+esc(v==null?'':v)+'</textarea></div>';
+      return '<div class="wu-cell">'+lbl+
+        '<button type="button" class="btn sm wu-step" data-d="-1" aria-label="Minus one for '+esc(def.label)+'">&minus;</button>' +
+        '<input class="field wu-in" type="number" step="any" inputmode="decimal" data-slot="'+sl+'" data-orig="'+esc(v==null?'':v)+'" value="'+esc(v==null?'':v)+'">' +
+        '<button type="button" class="btn sm wu-step" data-d="1" aria-label="Plus one for '+esc(def.label)+'">+</button>' +
+        '<span class="wu-pill">'+(cfBandFor(def, v) ? cfValueHTML(def, v) : '')+'</span></div>';
+    }
+    function rowHTML(rec){
+      return '<div class="wu-row" data-cid="'+esc(rec.id)+'"><div class="wu-name">'+esc(_rosterDisplayName(rec))+
+        (rec.dm && rec.dm.isNpc ? '<small>NPC</small>' : '')+'</div>' + slots.map(function(sl){ return cellHTML(rec, sl); }).join('') + '</div>';
+    }
+    function draw(){
+      shell('<div class="wu-head"><h3>Session wrap-up</h3>' +
+        '<label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;min-height:44px"><input type="checkbox" class="wu-npcs"'+(_wuShowNpcs?' checked':'')+'> Show NPCs</label>' +
+        '<button type="button" class="btn sm wu-close">Close</button></div>' +
+        '<div class="wu-grid" style="--wu-cols:'+cols+'"><div class="wu-hrow"><span>Character</span>'+slots.map(function(sl){ return '<span>'+esc(defs[sl].label)+'</span>'; }).join('')+'</div>' +
+        recs().map(rowHTML).join('') + '</div>' +
+        '<div class="wu-foot"><button type="button" class="btn wu-saveall">Save all</button><span class="wu-status" style="font-size:12px;color:var(--muted)"></span></div>');
+    }
+    function rowValues(row){
+      var out = {};
+      Array.prototype.forEach.call(row.querySelectorAll('.wu-in'), function(inp){ out[inp.getAttribute('data-slot')] = cfCoerce(inp.getAttribute('data-slot'), inp.value); });
+      return out;
+    }
+    function refreshRow(row){
+      var rec = _cloudEntry(row.getAttribute('data-cid')); if(!rec) return;
+      var dirty = false;
+      Array.prototype.forEach.call(row.querySelectorAll('.wu-in'), function(inp){
+        var sl = inp.getAttribute('data-slot');
+        if(String(inp.value) !== inp.getAttribute('data-orig')) dirty = true;
+        var pill = inp.parentNode.querySelector('.wu-pill');
+        if(pill) pill.innerHTML = (cfBandFor(defs[sl], cfCoerce(sl, inp.value)) ? cfValueHTML(defs[sl], cfCoerce(sl, inp.value)) : '');
+      });
+      row.classList.toggle('dirty', dirty);
+      var st = modal.querySelector('.wu-status');
+      var n = modal.querySelectorAll('.wu-row.dirty').length;
+      st.classList.toggle('dirty', n > 0); st.textContent = n ? n+' row'+(n>1?'s':'')+' with unsaved changes' : '';
+    }
+    draw();
+    modal.addEventListener('input', function(e){ var row = e.target.closest && e.target.closest('.wu-row'); if(row && e.target.classList.contains('wu-in')) refreshRow(row); });
+    modal.addEventListener('change', function(e){
+      if(e.target.classList && e.target.classList.contains('wu-npcs')){
+        if(modal.querySelector('.wu-row.dirty') && !confirm('Unsaved changes in the table will be lost. Continue?')){ e.target.checked = _wuShowNpcs; return; }
+        _wuShowNpcs = e.target.checked; draw();
+      }
+    });
+    modal.addEventListener('click', function(e){
+      var t = e.target;
+      if(t === modal || (t.closest && t.closest('.wu-close'))){ wrapUpClose(modal); return; }
+      var stp = t.closest ? t.closest('.wu-step') : null;
+      if(stp){
+        var inp = stp.parentNode.querySelector('.wu-in'), cur = cfCoerce('num', inp.value);
+        inp.value = String(Math.round(((cur === '' ? 0 : cur) + Number(stp.getAttribute('data-d'))) * 1e6) / 1e6);
+        refreshRow(inp.closest('.wu-row')); return;
+      }
+      var all = t.closest ? t.closest('.wu-saveall') : null;
+      if(all){
+        var B = window._campBridge; if(!B) return;
+        if(window._dmPeekActive){ if(window._dmPeekBlocks) window._dmPeekBlocks(); return; }
+        var dirtyRows = Array.prototype.slice.call(modal.querySelectorAll('.wu-row.dirty'));
+        var st = modal.querySelector('.wu-status');
+        if(!dirtyRows.length){ st.classList.remove('dirty'); st.textContent = 'Nothing to save.'; return; }
+        all.disabled = true; st.classList.remove('dirty'); st.textContent = 'Saving '+dirtyRows.length+'…';
+        // one row at a time, so a failure names the row and the others still save
+        var failed = [], chain = Promise.resolve();
+        dirtyRows.forEach(function(row){
+          chain = chain.then(function(){
+            var cid = row.getAttribute('data-cid'), vals = rowValues(row);
+            return B.setCharacterCustomFields(cid, vals).then(function(merged){
+              var rec = _cloudEntry(cid);
+              if(rec) rec.dm.customFields = merged || Object.assign({}, rec.dm.customFields || {}, vals);
+              Array.prototype.forEach.call(row.querySelectorAll('.wu-in'), function(inp){ inp.setAttribute('data-orig', String(inp.value)); });
+              row.classList.remove('dirty');
+            }).catch(function(err){ failed.push((rec0(cid) || 'a character')+': '+(err && err.message ? err.message : err)); });
+          });
+        });
+        function rec0(cid){ var r = _cloudEntry(cid); return r ? _rosterDisplayName(r) : ''; }
+        chain.then(function(){
+          all.disabled = false;
+          render();   // redraw the cards/table behind so their chips match
+          st.classList.toggle('dirty', failed.length > 0);
+          st.textContent = failed.length ? 'Not saved — '+failed.join('; ') : 'All saved.';
+          if(!failed.length) setTimeout(function(){ if(st.textContent === 'All saved.') st.textContent = ''; }, 4000);
+        });
+      }
+    });
+    document.body.appendChild(modal);
+  }
+  (function(){ var b = document.getElementById('wrapBtn'); if(b) b.addEventListener('click', wrapUpOpen); })();
+
   // Unsaved-change cue for the per-card custom field editor (typing, +/-): the status line says so and the Save button is ringed.
   function cfMarkDirty(card, cid){
     var st = card && card.querySelector('.cf-val-status[data-cid="'+cid+'"]');
@@ -6437,6 +6582,8 @@ document.addEventListener('campaign-ready', function () {
       o.textContent = c.name + (c.isOwner ? ' (owner)' : ' (co-DM)');
       campSel.appendChild(o);
     });
+    // feat dm-console wrap-up: with nothing chosen yet (a fresh sign-in or reload), reopen the campaign used last on this device
+    if(!prev){ try{ prev = localStorage.getItem('pact_dm_last_campaign') || ''; }catch(e){} }
     campSel.value = (prev && currentCampaigns.find(function(c){return c.id===prev;})) ? prev : '';
     selectCampaign(campSel.value);
   }
@@ -6524,7 +6671,10 @@ document.addEventListener('campaign-ready', function () {
     if(camp.isOwner) loadCoDms(); else if(campCoDmsList) campCoDmsList.innerHTML='';
   }
 
-  campSel.addEventListener('change', function(){ selectCampaign(campSel.value); });
+  campSel.addEventListener('change', function(){
+    try{ localStorage.setItem('pact_dm_last_campaign', campSel.value || ''); }catch(e){}   // remembered per device; '' = chose none
+    selectCampaign(campSel.value);
+  });
 
   // Leaving the peek is pure client-side state — it deselects, which the "no campaign" branch of
   // selectCampaign() already knows how to render. No RPC is involved in getting out.
