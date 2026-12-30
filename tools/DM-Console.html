@@ -566,6 +566,14 @@
   .cfvalrow:last-child{margin-bottom:0}
   .cfvalrow .cfvlbl{font-size:11px;color:var(--muted);flex:0 0 auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .cfvalrow .cfvin{flex:1 1 100px;min-width:0}
+  .cfvalrow.cfvtext{display:block}
+  .cfvalrow.cfvtext .cfvlbl{display:block;max-width:none;margin-bottom:2px}
+  .cfvalrow.cfvtext .cfvin{display:block;width:100%;box-sizing:border-box;min-height:48px;resize:vertical;font-family:inherit}
+  .cfstep{display:inline-flex;align-items:center;gap:4px;flex:1 1 140px}
+  .cfstep .cfvin{flex:1 1 60px;min-width:0;text-align:center}
+  .cfstep .cf-step{min-width:34px;padding-left:0;padding-right:0}
+  .cf-val-status.dirty{color:#b8860b;font-weight:700}
+  .cf-val-save.dirty{outline:2px solid #b8860b}
   /* feat/dm-custom-field-bands: colour bands on a NUMBER custom field (value ranges -> name, colour, effect). */
   .customfielddefs .cfbandrow{display:flex;gap:8px;margin:-2px 0 8px;align-items:flex-start}
   .customfielddefs .cfbandrow .cftype{visibility:hidden}
@@ -2149,8 +2157,16 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
       var def = defs[slot];
       var isNum = (def.type||'')==='number' || slot.indexOf('num')===0;
       var v = vals[slot];
-      return '<div class="cfvalrow"><span class="cfvlbl" title="'+esc(def.label)+(def.visible?' — visible to the player':' — DM-only')+'">'+esc(def.label)+(def.visible?' 👁':'')+'</span>' +
-        '<input class="field cfvin cf-val-in" type="'+(isNum?'number':'text')+'" data-cid="'+esc(id)+'" data-slot="'+slot+'" value="'+esc(v==null?'':v)+'"'+(isNum?' step="any"':'')+'></div>';
+      var lbl = '<span class="cfvlbl" title="'+esc(def.label)+(def.visible?' — visible to the player':' — DM-only')+'">'+esc(def.label)+(def.visible?' 👁':'')+'</span>';
+      if(!isNum){
+        // text slot: label on its own line, then a full-width box that grows (it used to share a row with the label)
+        return '<div class="cfvalrow cfvtext">'+lbl+
+          '<textarea class="field cfvin cf-val-in" rows="2" data-cid="'+esc(id)+'" data-slot="'+slot+'">'+esc(v==null?'':v)+'</textarea></div>';
+      }
+      return '<div class="cfvalrow">'+lbl+
+        '<span class="cfstep"><button type="button" class="btn sm cf-step" data-d="-1" aria-label="Minus one">&minus;</button>' +
+        '<input class="field cfvin cf-val-in" type="number" step="any" inputmode="decimal" data-cid="'+esc(id)+'" data-slot="'+slot+'" value="'+esc(v==null?'':v)+'">' +
+        '<button type="button" class="btn sm cf-step" data-d="1" aria-label="Plus one">+</button></span></div>';
     }).join('');
     return '<div class="ruleblock"><div class="lbl">Custom fields <button type="button" class="infobtn" title="Field names and player-visibility are defined campaign-wide under Campaign Rules → Custom character fields. 👁 marks a field this campaign shows to the player.">&#9432;</button></div>' +
       rows +
@@ -2447,24 +2463,12 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
     h += secBlock('PACT build · warnings · AP history', pactBuildBody(s));
     return h;
   }
-  // dm (optional): {ap, player, playerLabel, dmNotes} — present only for a cloud-roster card.
-  // Cloud cards skip the corner "×" (a local-only "remove from my console" shortcut, trivially
-  // reversible by re-dropping the file) in favour of the deliberate "Remove from campaign" button
-  // inside DM tools below — unbinding is a real, less-reversible campaign state change and shouldn't
-  // share a hair-trigger affordance with the harmless local one.
-  function cardHTML(r, dm){
+  // The stat strip of a card (HP, AC, ... and the campaign's number custom fields as band chips). Its own function so a
+  // custom-field save can redraw just this strip, without collapsing folds or losing text typed elsewhere on the card.
+  function cardStatsHTML(r, dm){
     var s = r.summary;
-    var lvl = (s.apLevel!=null ? s.apLevel : '?');
     var avail = (s.available||0);
-    var totalAp = (s.spendable||0);   // same total the "Spendable total" DM-tools row shows (r.spendable) — see feat/card-ap-left-of-total
-    var availClass = avail>0 ? 'pos' : (avail<0 ? 'neg' : 'zero');
-
-    // compact warning icon (hover for details) — full list lives in the PACT-build expander
-    var warnTip = (s.warningList||[]).slice();
-    if(s.unnamed>0) warnTip.push(s.unnamed+' unnamed spell/feat entr'+(s.unnamed>1?'ies':'y'));
-    var warnN = (s.warnings||0) + (s.unnamed>0?1:0);
-    var warnIcon = warnN ? '<span class="warnicon" title="'+esc(warnTip.join('\n'))+'">⚠ '+(s.warnings||0)+(s.unnamed>0?('+'+s.unnamed):'')+'</span>' : '';
-
+    var totalAp = (s.spendable||0);
     // stat strip cells
     // "How much AP does this character have" is the DM's most-asked roster question, and it was the one
     // stat NOT on this strip -- a DM had to expand DM tools, where the only number shown was the
@@ -2508,6 +2512,28 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
     var statsHTML = statCells.map(function(c){
       return '<div class="stat"><div class="k">'+esc(c[0])+'</div><div class="v">'+(c[2]?c[1]:esc(c[1]))+'</div></div>';
     }).join('');
+
+    return statsHTML;
+  }
+  // dm (optional): {ap, player, playerLabel, dmNotes} — present only for a cloud-roster card.
+  // Cloud cards skip the corner "×" (a local-only "remove from my console" shortcut, trivially
+  // reversible by re-dropping the file) in favour of the deliberate "Remove from campaign" button
+  // inside DM tools below — unbinding is a real, less-reversible campaign state change and shouldn't
+  // share a hair-trigger affordance with the harmless local one.
+  function cardHTML(r, dm){
+    var s = r.summary;
+    var lvl = (s.apLevel!=null ? s.apLevel : '?');
+    var avail = (s.available||0);
+    var totalAp = (s.spendable||0);   // same total the "Spendable total" DM-tools row shows (r.spendable) — see feat/card-ap-left-of-total
+    var availClass = avail>0 ? 'pos' : (avail<0 ? 'neg' : 'zero');
+
+    // compact warning icon (hover for details) — full list lives in the PACT-build expander
+    var warnTip = (s.warningList||[]).slice();
+    if(s.unnamed>0) warnTip.push(s.unnamed+' unnamed spell/feat entr'+(s.unnamed>1?'ies':'y'));
+    var warnN = (s.warnings||0) + (s.unnamed>0?1:0);
+    var warnIcon = warnN ? '<span class="warnicon" title="'+esc(warnTip.join('\n'))+'">⚠ '+(s.warnings||0)+(s.unnamed>0?('+'+s.unnamed):'')+'</span>' : '';
+
+    var statsHTML = cardStatsHTML(r, dm);
 
     return '' +
     '<div class="card" data-id="'+esc(r.id)+'">' +
@@ -3431,9 +3457,20 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
   // Reads window._campBridge lazily (not captured at IIFE-parse time): that bridge is set by a later
   // `type="module"` script, but every handler here only ever runs from an actual click, which can't
   // happen before campaign-ready has already populated the roster — so it's always ready by then.
+  // Unsaved-change cue for the per-card custom field editor (typing, +/-): the status line says so and the Save button is ringed.
+  function cfMarkDirty(card, cid){
+    var st = card && card.querySelector('.cf-val-status[data-cid="'+cid+'"]');
+    var bt = card && card.querySelector('.cf-val-save[data-cid="'+cid+'"]');
+    if(st){ st.textContent = 'Unsaved changes'; st.classList.add('dirty'); }
+    if(bt) bt.classList.add('dirty');
+  }
   (function wireCloudRosterDelegation(){
     var el = document.getElementById('campRoster');
     if(!el) return;
+    el.addEventListener('input', function(ev){
+      var t = ev.target;
+      if(t && t.classList && t.classList.contains('cf-val-in')) cfMarkDirty(t.closest('.card'), t.getAttribute('data-cid'));
+    });
     el.addEventListener('click', function(ev){
       var t = ev.target;
       var srow = t.closest ? t.closest('.secrow') : null;
@@ -3914,6 +3951,18 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
         return;
       }
 
+      // +/- on a number custom field: one step, then the same "unsaved" cue as typing.
+      var cfStepBtn = t.closest ? t.closest('.cf-step') : null;
+      if(cfStepBtn && card){
+        var cfIn = cfStepBtn.parentNode.querySelector('.cf-val-in');
+        if(cfIn){
+          var cfCur = cfCoerce('num', cfIn.value);
+          cfIn.value = String(Math.round(((cfCur === '' ? 0 : cfCur) + Number(cfStepBtn.getAttribute('data-d'))) * 1e6) / 1e6);
+          cfMarkDirty(card, cfIn.getAttribute('data-cid'));
+        }
+        return;
+      }
+
       var cfSaveBtn = t.closest ? t.closest('.cf-val-save') : null;
       if(cfSaveBtn && card){
         var cfcid = cfSaveBtn.getAttribute('data-cid');
@@ -3923,12 +3972,15 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
           cfVals[inp.getAttribute('data-slot')] = cfCoerce(inp.getAttribute('data-slot'), inp.value);
         });
         cfSaveBtn.disabled = true;
-        if(cfStatus) cfStatus.textContent = 'Saving…';
-        B.setCharacterCustomFields(cfcid, cfVals).then(function(){
-          cfSaveBtn.disabled = false;
-          if(cfStatus) cfStatus.textContent = 'Saved.';
+        if(cfStatus){ cfStatus.classList.remove('dirty'); cfStatus.textContent = 'Saving…'; }
+        B.setCharacterCustomFields(cfcid, cfVals).then(function(merged){
+          cfSaveBtn.disabled = false; cfSaveBtn.classList.remove('dirty');
           var cfEntry = _cloudEntry(cfcid);
-          if(cfEntry) cfEntry.dm.customFields = cfVals;
+          if(cfEntry) cfEntry.dm.customFields = merged || Object.assign({}, cfEntry.dm.customFields || {}, cfVals);
+          // redraw just this card's chips strip so a changed value/band shows without a reload
+          var strip = card.querySelector('.stats');
+          if(strip && cfEntry && cfEntry.summary) strip.innerHTML = cardStatsHTML(cfEntry, cfEntry.dm);
+          if(cfStatus){ cfStatus.classList.remove('dirty'); cfStatus.textContent = 'Saved.'; setTimeout(function(){ if(cfStatus.textContent === 'Saved.') cfStatus.textContent = ''; }, 4000); }
         }).catch(function(err){ cfSaveBtn.disabled=false; if(cfStatus) cfStatus.textContent = 'Error: '+err.message; });
         return;
       }
