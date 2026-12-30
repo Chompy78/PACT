@@ -14,11 +14,19 @@ const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
 const renderSrc = grab('  var CF_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;\n  function cfBandFor', '  (function wireCfBandPopover');
 // panel-side helpers (parse/format)
 const panelSrc = grab('  var CF_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;\n  function parseBandLines', '  function loadCustomFieldDefsIntoPanel');
-const R = new Function('esc', renderSrc + '; return {cfBandFor, cfValueHTML, cfInk};')(esc);
+const R = new Function('esc', renderSrc + '; return {cfBandFor, cfValueHTML, cfInk, cfCoerce};')(esc);
 const P = new Function(panelSrc + '; return {parseBandLines, formatBandLines};')();
 let failed = 0;
 function eq(name, got, want){ const ok = JSON.stringify(got) === JSON.stringify(want); if(!ok){ failed++; console.log('FAIL', name, '\n  got ', JSON.stringify(got), '\n  want', JSON.stringify(want)); } else console.log('ok  ', name); }
 
+eq('coerce number', R.cfCoerce('num1', '12'), 12);
+eq('coerce negative decimal', R.cfCoerce('num2', ' -3.5 '), -3.5);
+eq('coerce real minus', R.cfCoerce('num1', '\u221235'), -35);
+eq('coerce blank number stays blank', R.cfCoerce('num1', ''), '');
+eq('coerce junk number is blank', R.cfCoerce('num1', 'abc'), '');
+eq('coerce zero is 0 not blank', R.cfCoerce('num1', '0'), 0);
+eq('coerce text untouched', R.cfCoerce('text1', '  hi 12 '), '  hi 12 ');
+eq('old string value still bands', R.cfBandFor({ bands: [{ min: 0, label: 'z' }, { min: 10, label: 'y' }] }, '12').label, 'y');
 const text = ['0 | Untouched | #7a8a7a | Nothing yet.', '10 | Tarnished | #b8860b | Disadvantage with unfamiliar animals | and more', '1 | Tainted | #8f9d4a | Minor', 'junk line', '30 | Corrupted | red | no valid colour'].join('\n');
 const bands = P.parseBandLines(text);
 eq('parse sorts by from', bands.map(b => b.min), [0, 1, 10, 30]);

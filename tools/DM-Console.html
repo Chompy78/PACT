@@ -1544,6 +1544,16 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
     for(var i=0;i<def.bands.length;i++){ var u = def.bands[i]; if(u && u.dir !== 'down' && n >= Number(u.min)) hit = u; }
     return hit;
   }
+  // cfCoerce: the value to STORE for a slot from what was typed. A number slot stores a real number (an old string
+  // such as "12" is still read fine everywhere, it just gets saved back as 12); blank or unreadable stays '' so a
+  // cleared box clears the value. A text slot stores the text as typed.
+  function cfCoerce(slot, raw){
+    if(String(slot).indexOf('num') !== 0) return raw == null ? '' : String(raw);
+    var t = String(raw == null ? '' : raw).replace(/[\u2212\u2012\u2013\u2014\uFE63\uFF0D]/g, '-').trim();
+    if(t === '') return '';
+    var n = Number(t);
+    return isFinite(n) ? n : '';
+  }
   function cfInk(hex){
     var h = hex.slice(1); if(h.length===3) h = h.replace(/./g, '$&$&');
     var r=parseInt(h.slice(0,2),16), g=parseInt(h.slice(2,4),16), b=parseInt(h.slice(4,6),16);
@@ -3910,7 +3920,7 @@ function dmMakeGrant(amount,note){return window.apEncodeGrant({a:+amount,n:note|
         var cfStatus = card.querySelector('.cf-val-status[data-cid="'+cfcid+'"]');
         var cfVals = {};
         Array.prototype.forEach.call(card.querySelectorAll('.cf-val-in[data-cid="'+cfcid+'"]'), function(inp){
-          cfVals[inp.getAttribute('data-slot')] = inp.value;
+          cfVals[inp.getAttribute('data-slot')] = cfCoerce(inp.getAttribute('data-slot'), inp.value);
         });
         cfSaveBtn.disabled = true;
         if(cfStatus) cfStatus.textContent = 'Saving…';
