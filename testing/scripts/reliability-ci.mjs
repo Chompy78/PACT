@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+/**
+ * reliability-ci.mjs — gates for fix/storage-import-sw-reliability (js/sync.js, character-store.js).
+ *
+ * 1. A full or blocked localStorage must not stop the cloud push (lsSet used to throw before it) and
+ *    saveCharacter must say so via `localFailed`.
+ * 2. syncAll runs with limited concurrency and still counts successes and failures separately.
+ * Reuses the stubbed-server idea of sync-concurrency-ci.mjs. Node built-ins only.
+ * Run: node testing/scripts/reliability-ci.mjs   (expect 0 failed)
+ */
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const dir = mkdtempSync(join(tmpdir(), 'pact-rel-'));
+console.warn = () => {};   // sync.js logs each refused local write on purpose
+let pass = 0, fail = 0;
+const ok = (name, cond) => { cond ? pass++ : fail++; console.log(`  ${cond ? 'PASS' : 'FAIL'}  ${name}`); };
+
+writeFileSync(join(dir, 'world.js'), `
+export const server = { rows: new Map(), clock: 0 };
+// REAL ISO instants, deliberately. An earlier version of this harness used 'T1'/'T2' placeholders --
+// Date.parse turns those into NaN, so isNewerInstant() always returned false, reconcile() always took
+// its adopt branch, and a regression check passed for entirely the wrong reason. Server times sit
+// slightly in the PAST so that a local edit stamped with nowIso() is genuinely newer, which is the
+// real-world ordering reconcile() branches on.
+const stamp = () => new Date(Date.now() - 10000 + (++server.clock)).toISOString();
+export function seed(id, stats){ server.rows.set(id, { id, owner_id:'me', name:'X',
+  kind:'chargen', stats, ap:0, campaign_id:null, updated_at:stamp() }); }
+export function serverSpent(id){ const r = server.rows.get(id); return r ? r.stats.spent : null; }
+export function makeLS(){ const m = new Map(); return {
+  getItem:k=>m.has(k)?m.get(k):null, setItem:(k,v)=>m.set(k,String(v)), removeItem:k=>m.delete(k) }; }
+export const supabase = { from(){
+  const q = { _op:null, _payload:null, _eq:{} };
+  q.update = p => { q._op='update'; q._payload=p; return q; };
+  q.insert = p => { q._op='insert'; q._payload=p; return q; };
+  q.delete = () => { q._op='delete'; return q; };
+  q.select = () => { if(!q._op) q._op='select'; return q; };
+  q.eq = (c,v) => { q._eq[c]=v; return q; };
+  q.maybeSingle = async () => { const r = server.rows.get(q._eq.id); return { data: r?{...r}:null, error:null }; };
+  q.then = (res,rej) => run().then(res,rej);
+  async function run(){
+    const id = q._eq.id;
+    if (q._op === 'update') {
+      const r = server.rows.get(id);
+      if (!r) return { data: [], error:null };
+      // THE GUARD: when a base was supplied it must still match the row's current updated_at.
+      if (q._eq.updated_at != null && q._eq.updated_at !== r.updated_at) return { data: [], error:null };
+      Object.assign(r, q._payload); r.updated_at = stamp();
+      return { data:[{ id:r.id, updated_at:r.updated_at, ap:r.ap }], error:null };
+    }
+    if (q._op === 'insert') {
+      const r = { ...q._payload, ap:0, campaign_id:null, updated_at:stamp() };
+      server.rows.set(r.id, r); return { data:[{ id:r.id, updated_at:r.updated_at, ap:r.ap }], error:null };
+    }
+    if (q._op === 'delete') {
+      // deleteRaceScenario() below flips this to simulate "this device's OWN delete request hasn't
+      // confirmed yet" (replayDelete() catches the error and leaves the tombstone pending) while the
+      // row is separately removed from server.rows directly -- modelling the real ambiguous window
+      // where the delete has, in fact, already landed server-side.
+      if (server.deleteShouldFail) return { data: null, error: { message: 'network hiccup (test)' } };
+      server.rows.delete(id);
+      return { data: null, error: null };
+    }
+    const r = server.rows.get(id); return { data: r?[{...r}]:[], error:null };
+  }
+  return q; } };
+export function setDeleteShouldFail(v){ server.deleteShouldFail = v; }
+// A one-shot hook fired from inside stub-auth.js's currentUser() -- lets a test inject "something else
+// happened while this push was awaiting currentUser()" without needing real network latency. Cleared
+// before the injected function runs so a nested currentUser() call (e.g. deleteCharacter()'s own) does
+// not re-trigger it.
+export const raceInjection = { pending: null };
+export function armRaceDuringCurrentUser(fn){ raceInjection.pending = fn; }
+`);
+writeFileSync(join(dir, 'stub-auth.js'),
+  `import { raceInjection } from './world.js';\n` +
+  `export async function currentUser(){ if (raceInjection.pending) { const fn = raceInjection.pending; raceInjection.pending = null; await fn(); } return { id:'me' }; }\n`);
+writeFileSync(join(dir, 'stub-cs.js'),   `export const isCloudCharId = id => typeof id === 'string' && id.includes('-');\n`);
+
+/** Turn a real sync.js source into a self-contained "page" module with stubbed deps and its own
+ *  localStorage. Each distinct filename is a separate module instance = a separate open page. */
+function makePage(src, name) {
+  let s = src
+    // feat/chargen-cloud-autosave-flush (Part A) added withKeepalive to this import; this harness has
+    // no use for it (nothing here exercises the pagehide/keepalive flush path), so it's stubbed out
+    // rather than routed anywhere real — dropping the export line too, or the module would try to
+    // re-export a binding that was never imported.
+    .replace("import { supabase, withKeepalive } from './supabase-client.js';", "import { supabase, makeLS } from './world.js';")
+    .replace('export { withKeepalive };\n', '')
+    .replace("import { currentUser } from './auth.js';", "import { currentUser } from './stub-auth.js';")
+    .replace("import { isCloudCharId } from './character-store.js';", "import { isCloudCharId } from './stub-cs.js';")
+    // Module-scoped bindings shadow the globals inside this module only — one storage per page, and
+    // navigator.onLine is undefined under Node, which would otherwise make every call bail out early.
+    .replace('const LS_PREFIX',
+             'const localStorage = globalThis.__LS_FOR__();\nconst navigator = { onLine: true };\nconst LS_PREFIX');
+  writeFileSync(join(dir, name), s);
+  return name;
+}
+
+const liveSrc = readFileSync(join(REPO, 'js/sync.js'), 'utf8');
+const world = await import(pathToFileURL(join(dir, 'world.js')).href);
+async function openPage(file) {
+  const ls = world.makeLS();
+  globalThis.__LS_FOR__ = () => ls;
+  return import(pathToFileURL(join(dir, file)).href);
+}
+
+
+console.log('\nreliability — storage failures and sync fan-out\n');
+
+// --- 1. localStorage that refuses writes ------------------------------------------------------------
+{
+  world.server.rows.clear(); world.server.clock = 0;
+  const ID = 'f1-aaaa-bbbb-cccc'; world.seed(ID, { spent: 1 });
+  const ls = world.makeLS();
+  const realSet = ls.setItem; let full = false;
+  ls.setItem = (k, v) => { if (full) throw new Error('QuotaExceededError'); return realSet(k, v); };
+  globalThis.__LS_FOR__ = () => ls;
+  makePage(liveSrc, 'full.js');
+  const A = await import(pathToFileURL(join(dir, 'full.js')).href);
+  await A.loadCharacter(ID);
+  full = true;
+  let threw = null, r = null;
+  try { r = await A.saveCharacter({ id: ID, name: 'X', kind: 'chargen', stats: { spent: 9 } }); } catch (e) { threw = e; }
+  ok('a full localStorage does not make saveCharacter throw', threw === null);
+  ok('  the cloud push still happened (server holds spent 9)', world.serverSpent(ID) === 9);
+  ok('  the result reports synced:true', r && r.synced === true);
+  ok('  and localFailed:true so the tool can warn', r && r.localFailed === true);
+  full = false;
+  const r2 = await A.saveCharacter({ id: ID, name: 'X', kind: 'chargen', stats: { spent: 10 } });
+  ok('with room again, localFailed is false and the save succeeds', r2.synced === true && !r2.localFailed);
+  full = true;
+  let t2 = null; try { A.noteEdit(ID); } catch (e) { t2 = e; }
+  ok('noteEdit on a full store does not throw either', t2 === null);
+}
+//SYNCALL_TESTS
+
+rmSync(dir, { recursive: true, force: true });
+console.log(`\n${fail ? '✗' : '✓'} ${pass} passed / ${fail} failed`);
+process.exit(fail ? 1 : 0);

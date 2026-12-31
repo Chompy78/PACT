@@ -1426,7 +1426,7 @@ function _lsAdoptRestoredProvenance(d){
   if(window._syncBridge&&window._syncBridge.adoptRestoredCopy) go();
   else document.addEventListener('sync-ready',go,{once:true});
 }
-function save(){ if(VIEW_ONLY)return; const _nm=foldBuild(null).name; try{localStorage.setItem(KEY,JSON.stringify(_lsAutosaveEnvelope(_nm)));}catch(e){ console.error('PACT Live Sheet: local save failed',e); if(typeof flash==='function')flash('⚠ Could not save locally — your browser blocked storage (private/incognito mode, storage full, or disabled). Export a backup now via ⬇ Save.'); }
+function save(){ if(VIEW_ONLY)return; const _nm=foldBuild(null).name; try{localStorage.setItem(KEY,JSON.stringify(_lsAutosaveEnvelope(_nm)));if(typeof pactStorageWarning==='function')pactStorageWarning(false);}catch(e){ console.error('PACT Live Sheet: local save failed',e); if(typeof pactStorageWarning==='function')pactStorageWarning(true,function(){exportJSON();}); else if(typeof flash==='function')flash('⚠ Could not save locally — your browser blocked storage (private/incognito mode, storage full, or disabled). Export a backup now via ⬇ Save.'); }
   // Closes the debounce blind window (docs/plans/2026-08-08-shared-sync-chip-part-b.md, B1): this runs
   // on every edit, synchronously — noteEdit() is what lets the chip see "unsaved" immediately rather
   // than only after a cloud push is actually attempted.
@@ -1563,6 +1563,9 @@ async function _lsCloudPushOnce(){
     // stopped editing scheduled no next push, so nothing was ever said and they closed the tab believing
     // the purchase had reached the cloud.
     if(res&&res.sealed) _lsSealNotice();
+    // fix/storage-import-sw-reliability: the local copy could not be written (sync.js now carries on to the
+    // cloud push regardless). Shown as a persistent banner; cleared by the next successful local save.
+    if(res&&res.localFailed&&typeof pactStorageWarning==='function')pactStorageWarning(true,function(){exportJSON();});
     // feat/unique-character-names: the server refused the name. Say so ONCE per name — this runs on every
     // edit, and the player's fix (a rename) is itself an edit that retries the save.
     if(res&&res.duplicateName) _lsDupNameNotice(b.name);

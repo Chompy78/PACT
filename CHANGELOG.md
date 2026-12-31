@@ -4,6 +4,7 @@
 > This is the scannable, going-forward log; the full pre-GitHub history is in
 > `docs/history/CHANGELOG-full.md`. *Why* lives in `DECISIONS.md`; the messy middle in `docs/sessions/`.
 
+- **2026-12-31 · fix(sync): a full or blocked localStorage no longer stops the cloud save, and both tools now say so (`fix/storage-import-sw-reliability`)** — `lsSet()` in `js/sync.js` threw before the cloud push; it now returns a success flag, `saveCharacter()` always carries on to the push and reports `localFailed`. Live Sheet and CharGen show a persistent, non-blocking banner (`pactStorageWarning()` in `js/ui-helpers.js`) with an Export now button; CharGen's autosave was silent before. Tests: `testing/scripts/reliability-ci.mjs`, `reliability-e2e.mjs`. No rules change.
 - **2026-12-06 · docs(tasks): added `fix/blank-name-leftovers` to `TASK_BOARD_LATER.md`** — at John's request, from the session close. Docs only.
 - **2026-12-06 · docs: session close — tag `v1.729`, session note, and a cross-project write** — tagged the #729 merge; from this project, committed and pushed the accumulated `pact-guide` master edits and added a reconcile task to its board. Note: `docs/sessions/2026-12-06-amble-admin-and-three-fixes.md`. Docs only.
 - **2026-12-05 · docs(tasks): Tavern Brawler marked done on the board** — in `fix/audit-text-only-grants` and `chore/review-barred-abilities` (shipped in #727). Docs only.
