@@ -22,6 +22,10 @@ on:
       - "js/campaign-rules.js"
       - "js/supabase-client.js"
       - "testing/scripts/dm-console-ui-e2e.mjs"
+      - "testing/scripts/dm-console-customfields-e2e.mjs"
+      - "testing/scripts/test-cf-bands.mjs"
+      - "testing/scripts/test-cf-save-merge.mjs"
+      - "js/dm.js"
       - "testing/scripts/live-sheet-unlock-e2e.mjs"
       - "testing/scripts/live-sheet-subclass-owned-e2e.mjs"
       - "testing/scripts/names-dialog-e2e.mjs"
@@ -78,6 +82,14 @@ jobs:
 
       - name: DM Console UI checks
         run: node testing/scripts/dm-console-ui-e2e.mjs
+
+      # fix/dm-console-custom-fields: custom-field bands, merge-safe save, card editor and the Session wrap-up table.
+      - name: DM Console custom fields (pure checks)
+        run: |
+          node testing/scripts/test-cf-bands.mjs
+          node testing/scripts/test-cf-save-merge.mjs
+      - name: DM Console custom fields (browser)
+        run: node testing/scripts/dm-console-customfields-e2e.mjs
 
       # feat/dm-unlock-drawback: the Live Sheet half of the same feature. Same cost profile as the step
       # above (no Supabase, no sign-in, seeded localStorage), so it shares this job's Chromium install

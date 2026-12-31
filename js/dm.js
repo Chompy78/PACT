@@ -158,18 +158,34 @@ export async function setCharacterDmNotes(characterId, { playerLabel, notes } = 
 /**
  * feat/dm-custom-character-fields (D-GH-2026-08-10): DM-only, set this character's
  * values for the campaign's custom field slots. `values` is a plain object keyed by
- * slot id (e.g. {num1: '12', text1: 'Owes the guild a favour'}) — pass only the slots
- * you want to change; a full merge with any existing row must be done by the caller
- * first (this upserts `values` as-is into the custom_fields column, replacing it
- * whole, same partial-update caveat as setCharacterDmNotes above). Field-name display
+ * slot id (e.g. {num1: 12, text1: 'Owes the guild a favour'}) — pass only the slots
+ * you want to change; they are merged over the stored row (see below), so the rest stay. Field-name display
  * and the per-field "visible to players" flag live in the campaign's rules
  * (js/campaign.js's setCampaignRules), not here — this only stores raw values.
  */
 export async function setCharacterCustomFields(characterId, values) {
+  // fix/dm-console-custom-fields: MERGE with what is stored, so a slot that is not on the card right now (its label
+  // was cleared, or the caller only had some of the slots) is never wiped. The caller's values win slot by slot.
+  // If the existing row cannot be read the save stops, rather than risk writing over it.
+  const { data: row, error: readErr } = await supabase
+    .from('character_dm_notes')
+    .select('custom_fields')
+    .eq('character_id', characterId)
+    .maybeSingle();
+  if (readErr) throw readErr;
+  const merged = mergeCustomFields(row && row.custom_fields, values);
   const { error } = await supabase
     .from('character_dm_notes')
-    .upsert({ character_id: characterId, custom_fields: values || {} });
+    .upsert({ character_id: characterId, custom_fields: merged });
   if (error) throw error;
+  return merged;
+}
+
+/** Pure: the stored custom-field values with `values` laid over them, slot by slot. Nothing stored is dropped. */
+export function mergeCustomFields(existing, values) {
+  const base = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : {};
+  const over = values && typeof values === 'object' && !Array.isArray(values) ? values : {};
+  return { ...base, ...over };
 }
 
 /**
