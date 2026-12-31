@@ -39,7 +39,7 @@ export const supabase = { from(){
   q.delete = () => { q._op='delete'; return q; };
   q.select = () => { if(!q._op) q._op='select'; return q; };
   q.eq = (c,v) => { q._eq[c]=v; return q; };
-  q.maybeSingle = async () => { const r = server.rows.get(q._eq.id); return { data: r?{...r}:null, error:null }; };
+  q.maybeSingle = async () => { if (server.onRead) await server.onRead(q._eq.id); const r = server.rows.get(q._eq.id); return { data: r?{...r}:null, error:null }; };
   q.then = (res,rej) => run().then(res,rej);
   async function run(){
     const id = q._eq.id;
@@ -136,7 +136,32 @@ console.log('\nreliability — storage failures and sync fan-out\n');
   let t2 = null; try { A.noteEdit(ID); } catch (e) { t2 = e; }
   ok('noteEdit on a full store does not throw either', t2 === null);
 }
-//SYNCALL_TESTS
+
+// --- 2. syncAll: limited concurrency, honest counts ----------------------------------------------
+{
+  world.server.rows.clear(); world.server.clock = 0;
+  const ids = Array.from({ length: 10 }, (_, i) => 'sa' + i + '-aaaa-bbbb-cccc');
+  ids.forEach(id => world.seed(id, { spent: 1 }));
+  const ls = world.makeLS(); globalThis.__LS_FOR__ = () => ls;
+  makePage(liveSrc, 'syncall.js');
+  const A = await import(pathToFileURL(join(dir, 'syncall.js')).href);
+  for (const id of ids) await A.loadCharacter(id);          // puts all ten in this device's index
+  let inFlight = 0, peak = 0, calls = 0;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  world.server.onRead = async () => { calls++; inFlight++; peak = Math.max(peak, inFlight); await sleep(20); inFlight--; };
+  const r = await A.syncAll();
+  ok('syncAll reconciles all 10 characters', r.synced === 10 && r.failed === 0, JSON.stringify({ synced: r.synced, failed: r.failed }));
+  ok('  with limited concurrency: more than 1 at once, never more than 4 (peak ' + peak + ')', peak > 1 && peak <= 4);
+  ok('  each character was read once', calls === 10);
+  // errors are still counted, not hidden: make two of the reads fail
+  let k = 0;
+  world.server.onRead = async id => { if (id === ids[2] || id === ids[7]) throw new Error('network (test)'); };
+  const r2 = await A.syncAll();
+  ok('failed reconciles are skipped but counted (synced 8, failed 2)', r2.synced === 8 && r2.failed === 2 && r2.failedIds.includes(ids[2]) && r2.failedIds.includes(ids[7]), JSON.stringify({ synced: r2.synced, failed: r2.failed }));
+  world.server.onRead = null;
+  const r3 = await A.syncAll();
+  ok('a later pass with the server healthy clears them (synced 10, failed 0)', r3.synced === 10 && r3.failed === 0);
+}
 
 // --- 3. recent-characters store: capped by total bytes, oldest first, current character kept ---------
 {

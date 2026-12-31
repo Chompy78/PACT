@@ -1148,10 +1148,23 @@ export async function syncAll() {
   if (error) throw error;
   const tombstoned = new Set(lsDeletes());
   const ids = new Set([...lsIndex(), ...data.map(c => c.id)].filter(id => !tombstoned.has(id)));
+  // Up to SYNC_CONCURRENCY reconciles at once instead of one full-row request after another (a player
+  // with 8 characters waited for 8 round trips in series on every tool open). Each id is still reconciled
+  // exactly once and independently; a failure is skipped and retried on the next load, as before, and is
+  // now also COUNTED (`failed`, `failedIds`) so a caller can tell "all failed" from "nothing to do".
+  const queue = [...ids];
   let n = 0;
-  for (const id of ids) { try { await reconcile(id); n++; } catch { /* skip, retry later */ } }
-  return { synced: n };
+  const failedIds = [];
+  const worker = async () => {
+    while (queue.length) {
+      const id = queue.shift();
+      try { await reconcile(id); n++; } catch { failedIds.push(id); /* skip, retry later */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SYNC_CONCURRENCY, queue.length) }, worker));
+  return { synced: n, failed: failedIds.length, failedIds };
 }
+const SYNC_CONCURRENCY = 4;
 
 /** Wire up auto-sync: reconnect + on load (when signed in & online). */
 export function initSync() {
