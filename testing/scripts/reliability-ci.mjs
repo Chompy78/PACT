@@ -146,7 +146,7 @@ console.log('\nreliability — storage failures and sync fan-out\n');
   const CS = await import(pathToFileURL(join(REPO, 'js/character-store.js')).href + '?cap');
   // a ~65 KB, 280-event log, like the one measured in the 2026-12-31 review (844 KB store before the cap)
   const mkLog = n => Array.from({ length: n }, (_, i) => ({ seq: i + 1, type: 'buy', cat: 'skill', cost: 1, label: 'Skill: ' + 'x'.repeat(200), payload: { v: 'S' + i }, ts: 1000 + i }));
-  const rec = (id, n, t) => CS.recordAutosave({ tool: 'livesheet', id, name: 'Char ' + id, rules: 'v', LOG: mkLog(n).map(e => ({ ...e, ts: e.ts + t })), SEQ: n + 1 });
+  const rec = (id, n, t) => { CS.recordAutosave({ tool: 'livesheet', id, name: 'Char ' + id, rules: 'v', LOG: mkLog(n).map(e => ({ ...e, ts: e.ts + t })), SEQ: n + 1 }); CS.flushRecentAutosave(); };
   // five snapshots of the same big character, far enough apart in LOG size to each cut a ring slot
   for (let n = 100; n <= 280; n += 45) rec('big', n, 0);
   rec('other1', 280, 5000); rec('other2', 280, 9000); rec('big', 280, 20000);
@@ -199,6 +199,55 @@ console.log('\nreliability — storage failures and sync fan-out\n');
   ok('file with the same number of events -> no warning', CS.importOlderThanCloudWarning(L(5), L(5)) === null);
   ok('file with more events than the saved copy -> no warning', CS.importOlderThanCloudWarning(L(7), L(5)) === null);
   ok('no saved copy -> no warning', CS.importOlderThanCloudWarning(L(7), undefined) === null);
+}
+
+// --- 5. recordAutosave is debounced, but no edit can be lost -----------------------------------------
+{
+  const mem = new Map(); let writes = 0;
+  globalThis.localStorage = { getItem: k => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => { if (k === 'pactRecentV1') writes++; mem.set(k, String(v)); },
+                              removeItem: k => mem.delete(k) };
+  const CS = await import(pathToFileURL(join(REPO, 'js/character-store.js')).href + '?deb');
+  const LOGN = n => Array.from({ length: n }, (_, i) => ({ seq: i + 1, type: 'x', ts: 1000 + i }));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const entry = (id, n) => ({ tool: 'livesheet', id, name: 'N' + id, rules: 'v', LOG: LOGN(n), SEQ: n + 1 });
+  const stored = () => { const r = mem.get('pactRecentV1'); return r ? JSON.parse(r) : null; };
+
+  for (let i = 1; i <= 50; i++) CS.recordAutosave(entry('a', i));          // 50 rapid edits
+  ok('50 rapid edits write nothing yet (debounced)', writes === 0, 'writes=' + writes);
+  CS.flushRecentAutosave();
+  ok('flush writes exactly once, with the LAST edit', writes === 1 && stored().chars[0].logLen === 50);
+  CS.flushRecentAutosave();
+  ok('a second flush with nothing waiting writes nothing', writes === 1);
+
+  // trailing save: an edit followed by quiet is written by the timer alone (no flush call)
+  mem.clear(); writes = 0;
+  CS.recordAutosave(entry('b', 7));
+  ok('a single edit is not written immediately', writes === 0);
+  await sleep(CS.RECENT_DEBOUNCE_MS + 400);
+  ok('  but the trailing timer writes it after the quiet period', writes === 1 && stored().chars[0].id === 'b' && stored().chars[0].logLen === 7);
+
+  // switching character flushes the one that was waiting (it is not swallowed)
+  mem.clear(); writes = 0;
+  CS.recordAutosave(entry('c', 3));
+  CS.recordAutosave(entry('d', 4));
+  CS.flushRecentAutosave();
+  const ids = (stored().chars || []).map(c => c.id);
+  ok('switching characters keeps both (' + ids.join(',') + ')', ids.includes('c') && ids.includes('d'));
+
+  // pagehide / visibilitychange flush: simulate a browser with window + document event targets
+  mem.clear(); writes = 0;
+  const handlers = {};
+  globalThis.addEventListener = (n, f) => { handlers[n] = f; };
+  globalThis.document = { visibilityState: 'visible', addEventListener: (n, f) => { handlers['doc:' + n] = f; } };
+  const CS2 = await import(pathToFileURL(join(REPO, 'js/character-store.js')).href + '?deb2');
+  CS2.recordAutosave(entry('e', 9));
+  ok('hide handlers were registered', typeof handlers.pagehide === 'function' && typeof handlers['doc:visibilitychange'] === 'function');
+  ok('nothing written before the page is hidden', writes === 0);
+  globalThis.document.visibilityState = 'hidden'; handlers['doc:visibilitychange']();
+  ok('going to the background flushes the waiting edit at once', writes === 1 && stored().chars[0].id === 'e');
+  CS2.recordAutosave(entry('e', 10)); handlers.pagehide();
+  ok('pagehide flushes the waiting edit at once', writes === 2 && stored().chars[0].logLen === 10);
+  delete globalThis.addEventListener; delete globalThis.document; delete globalThis.localStorage;
 }
 
 rmSync(dir, { recursive: true, force: true });

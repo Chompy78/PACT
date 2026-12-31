@@ -299,7 +299,53 @@ function _charKeyOf(s) { return s.id || ('name:' + (s.name || '')); }
 
 // Record one autosave snapshot into the shared recent store. Best-effort; never throws.
 // `entry`: { tool:'chargen'|'livesheet', id, name, rules, LOG, SEQ }.
+//
+// DEBOUNCED (fix/storage-import-sw-reliability). The write below parses and rewrites the whole recent store
+// (about 12 ms per call in Node for the old 844 KB store; more on a phone), and the tools call this on EVERY
+// edit. So a call now only remembers the newest entry and arms a TRAILING timer: the write happens
+// RECENT_DEBOUNCE_MS after the last edit, and never more than RECENT_MAX_WAIT_MS after the first unsaved
+// one, so a long burst of typing still checkpoints. The pending entry is flushed at once when the page is
+// hidden or closing (pagehide / visibilitychange to hidden) and by flushRecentAutosave(), so no edit that
+// reached this function can be lost to the delay. (The tools' OWN autosave slot is separate and still
+// synchronous; this store only feeds the landing page's "Continue" list.)
+export const RECENT_DEBOUNCE_MS = 2000;
+export const RECENT_MAX_WAIT_MS = 10000;
+let _pendingEntry = null, _pendingSince = 0, _pendingTimer = null, _flushHooked = false;
+
 export function recordAutosave(entry) {
+  try {
+    if (!entry || !Array.isArray(entry.LOG)) return;
+    _hookFlushOnHide();
+    // A different character or tool than the one waiting: write the waiting one first, so a switch never
+    // swallows it (the coalescing below only ever merges SAME-character edits).
+    if (_pendingEntry && (_pendingEntry.id !== entry.id || _pendingEntry.tool !== entry.tool)) flushRecentAutosave();
+    const now = Date.now();
+    if (!_pendingEntry) _pendingSince = now;
+    _pendingEntry = entry;
+    if (_pendingTimer) clearTimeout(_pendingTimer);
+    const wait = Math.max(0, Math.min(RECENT_DEBOUNCE_MS, _pendingSince + RECENT_MAX_WAIT_MS - now));
+    _pendingTimer = setTimeout(flushRecentAutosave, wait);
+  } catch (e) { /* best-effort */ }
+}
+
+/** Write any waiting snapshot now. Safe to call at any time; no-op when nothing is waiting. */
+export function flushRecentAutosave() {
+  if (_pendingTimer) { clearTimeout(_pendingTimer); _pendingTimer = null; }
+  const e = _pendingEntry; _pendingEntry = null;
+  if (e) _recordAutosaveNow(e);
+}
+
+function _hookFlushOnHide() {
+  if (_flushHooked) return;
+  _flushHooked = true;
+  try {
+    if (typeof addEventListener === 'function') addEventListener('pagehide', flushRecentAutosave);
+    if (typeof document !== 'undefined' && document.addEventListener)
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushRecentAutosave(); });
+  } catch (e) {}
+}
+
+function _recordAutosaveNow(entry) {
   try {
     if (!entry || !Array.isArray(entry.LOG)) return;
     const LOG = entry.LOG;
@@ -347,6 +393,7 @@ export function recordAutosave(entry) {
 // resumable snapshots ({ tool, id, name, rules, ts, logLen, LOG, SEQ }), newest-first. Never throws.
 export function readRecent() {
   try {
+    flushRecentAutosave();   // same-page callers see their own latest edit
     const store = _recentRead();
     const clean = a => a.filter(s => s && Array.isArray(s.LOG) && (s.LOG.length || s.name))
                         .map(s => ({ tool: s.tool || null, id: s.id || null, name: s.name || '',
