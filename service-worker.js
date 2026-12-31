@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pact-v12';  // v12: network-first now has a 4 s timeout, and ap-grant-code.js + account-ui.js are precached and network-first (fix/storage-import-sw-reliability); v11: campaign-rules.js (feat/campaign-house-rules) and character-images.js (feat/character-images) merged — both had claimed v10; v9: engine.js gained a new import (economy-bands.js) — see NETWORK_FIRST_RE below
+const CACHE_NAME = 'pact-v12';  // v12: network-first now has a 4 s timeout, and ap-grant-code.js, account-ui.js and feedback.js are network-first (first two also precached) (fix/storage-import-sw-reliability); v11: campaign-rules.js (feat/campaign-house-rules) and character-images.js (feat/character-images) merged — both had claimed v10; v9: engine.js gained a new import (economy-bands.js) — see NETWORK_FIRST_RE below
 
 const PRE_CACHE = [
   '/PACT/',
@@ -58,14 +58,15 @@ const PRE_CACHE = [
 // scripts/audit.py now enforces this so it can't be reintroduced by adding an innocent-looking import.
 // ap-grant-code.js and account-ui.js were added on 2026-12-31 for the same reason: tool HTML (network-first)
 // imports them, and an HTML page can add a new named import at any deploy.
-// Everything else (icons, feedback.js) stays cache-first for speed.
+// feedback.js joined them the same day: audit.py's new check of inline-module imports in the HTML pages found all
+// three tools import named exports from it. Everything else (icons) stays cache-first for speed.
 
 // How long a network-first request may take before the cached copy is served instead. Without it a weak
 // signal (a phone at a game table) left the page blank until the browser's own very long timeout. The slow
 // request is NOT cancelled: it keeps going in the background and refreshes the cache, so the next load is
 // fresh. With no cached copy yet there is nothing to fall back to, so the page waits for the network.
 const NETWORK_TIMEOUT_MS = 4000;
-const NETWORK_FIRST_RE = /\.html$|\/PACT\/$|\/js\/(engine|engine-data|character-store|auth|supabase-client|sync|campaign|campaign-rules|dm|ui-helpers|ap-by-level|advancement|economy-bands|character-images|ap-grant-code|account-ui)\.js$/;
+const NETWORK_FIRST_RE = /\.html$|\/PACT\/$|\/js\/(engine|engine-data|character-store|auth|supabase-client|sync|campaign|campaign-rules|dm|ui-helpers|ap-by-level|advancement|economy-bands|character-images|ap-grant-code|account-ui|feedback)\.js$/;
 
 self.addEventListener('install', e => {
   e.waitUntil(
