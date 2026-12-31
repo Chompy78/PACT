@@ -138,6 +138,34 @@ console.log('\nreliability — storage failures and sync fan-out\n');
 }
 //SYNCALL_TESTS
 
+// --- 3. recent-characters store: capped by total bytes, oldest first, current character kept ---------
+{
+  const mem = new Map();
+  globalThis.localStorage = { getItem: k => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, String(v)),
+                              removeItem: k => mem.delete(k), get length() { return mem.size; } };
+  const CS = await import(pathToFileURL(join(REPO, 'js/character-store.js')).href + '?cap');
+  // a ~65 KB, 280-event log, like the one measured in the 2026-12-31 review (844 KB store before the cap)
+  const mkLog = n => Array.from({ length: n }, (_, i) => ({ seq: i + 1, type: 'buy', cat: 'skill', cost: 1, label: 'Skill: ' + 'x'.repeat(200), payload: { v: 'S' + i }, ts: 1000 + i }));
+  const rec = (id, n, t) => CS.recordAutosave({ tool: 'livesheet', id, name: 'Char ' + id, rules: 'v', LOG: mkLog(n).map(e => ({ ...e, ts: e.ts + t })), SEQ: n + 1 });
+  // five snapshots of the same big character, far enough apart in LOG size to each cut a ring slot
+  for (let n = 100; n <= 280; n += 45) rec('big', n, 0);
+  rec('other1', 280, 5000); rec('other2', 280, 9000); rec('big', 280, 20000);
+  const raw = mem.get('pactRecentV1');
+  ok(`store stays under the cap (${raw.length} <= ${CS.RECENT_MAX_BYTES})`, raw.length <= CS.RECENT_MAX_BYTES);
+  const st = JSON.parse(raw);
+  ok('the current character is still there and is newest', st.chars[0] && st.chars[0].id === 'big' && st.chars[0].LOG.length === 280);
+  ok('  and its ring slot 0 is the same current state', st.saves[0] && st.saves[0].id === 'big' && st.saves[0].logLen === 280);
+  ok('the oldest ring slot (100 events) was dropped, not the newest', !st.saves.some(x => x.logLen === 100) && st.saves.length < 8);
+  // one character whose single copy is bigger than the cap alone: it must survive on its own
+  mem.clear();
+  const huge = CS.trimRecentToBytes({ chars: [{ id: 'h', LOG: mkLog(2000), name: 'h' }], saves: [{ id: 'h', LOG: mkLog(2000), name: 'h' }] }, 1000);
+  ok('a single over-cap character is kept (chars[0]) rather than lost', huge.chars.length === 1 && huge.chars[0].id === 'h');
+  // old behaviour for contrast: the same sequence without a cap would be far larger
+  const uncapped = JSON.stringify({ chars: [1, 2, 3].map(() => ({ LOG: mkLog(280) })), saves: Array.from({ length: 10 }, () => ({ LOG: mkLog(280) })) }).length;
+  ok(`  (for scale: 13 uncapped copies of a 280-event log would be ${Math.round(uncapped / 1000)} KB)`, uncapped > CS.RECENT_MAX_BYTES * 2);
+  delete globalThis.localStorage;
+}
+
 rmSync(dir, { recursive: true, force: true });
 console.log(`\n${fail ? '✗' : '✓'} ${pass} passed / ${fail} failed`);
 process.exit(fail ? 1 : 0);

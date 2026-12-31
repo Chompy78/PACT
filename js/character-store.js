@@ -223,15 +223,43 @@ function _recentRead() {
   if (!s || typeof s !== 'object') s = {};
   return { chars: Array.isArray(s.chars) ? s.chars : [], saves: Array.isArray(s.saves) ? s.saves : [] };
 }
+// Total size cap for the recent store, in characters of its JSON text. A 280-event character
+// (a 65 KB log) used to make an 844 KB store, because every ring slot and every "chars" entry held a
+// full copy of the log (about 15 copies in all). Local storage is shared with the real autosave slot
+// and the sync cache, so this store must never be the reason they run out of room.
+export const RECENT_MAX_BYTES = 400000;
+
+/** Trim `store` in place until its JSON is at most `cap` characters. Oldest first, and the current
+ *  character (chars[0], the newest snapshot) is never dropped by the size rule alone:
+ *    1. oldest ring slots, down to one;  2. older "chars" entries (index 1 up), oldest first;
+ *    3. the ring's last slot (chars[0] still holds the same current state).
+ *  Returns the store. Sizes are measured once per snapshot, so this is linear, not a re-stringify loop. */
+export function trimRecentToBytes(store, cap = RECENT_MAX_BYTES) {
+  const len = x => { try { return JSON.stringify(x).length; } catch (e) { return 0; } };
+  const sizes = new Map();
+  const sz = x => { if (!sizes.has(x)) sizes.set(x, len(x)); return sizes.get(x); };
+  const total = () => 40 + store.saves.reduce((n, x) => n + sz(x) + 1, 0) + store.chars.reduce((n, x) => n + sz(x) + 1, 0);
+  while (total() > cap && store.saves.length > 1) store.saves.pop();
+  while (total() > cap && store.chars.length > 1) store.chars.pop();
+  while (total() > cap && store.saves.length > 0) store.saves.pop();
+  return store;
+}
+
 function _recentWrite(store) {
+  trimRecentToBytes(store);
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(store)); }
   catch (e) {
-    // Quota: shed the oldest half of the (larger) ring and retry once, then give up silently — the recent
-    // store must never be the thing that makes a real autosave fail.
+    // Quota: shed to half the cap, then to the current character alone, and give up silently — the
+    // recent store must never be the thing that makes a real autosave fail.
     try {
-      store.saves = store.saves.slice(0, Math.max(2, Math.floor(store.saves.length / 2)));
+      trimRecentToBytes(store, Math.floor(RECENT_MAX_BYTES / 2));
       localStorage.setItem(RECENT_KEY, JSON.stringify(store));
-    } catch (e2) {}
+    } catch (e2) {
+      try {
+        store.saves = []; store.chars = store.chars.slice(0, 1);
+        localStorage.setItem(RECENT_KEY, JSON.stringify(store));
+      } catch (e3) {}
+    }
   }
 }
 function _charKeyOf(s) { return s.id || ('name:' + (s.name || '')); }
