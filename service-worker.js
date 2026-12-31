@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pact-v11';  // v11: campaign-rules.js (feat/campaign-house-rules) and character-images.js (feat/character-images) merged — both had claimed v10; v9: engine.js gained a new import (economy-bands.js) — see NETWORK_FIRST_RE below
+const CACHE_NAME = 'pact-v12';  // v12: network-first now has a 4 s timeout, and ap-grant-code.js + account-ui.js are precached and network-first (fix/storage-import-sw-reliability); v11: campaign-rules.js (feat/campaign-house-rules) and character-images.js (feat/character-images) merged — both had claimed v10; v9: engine.js gained a new import (economy-bands.js) — see NETWORK_FIRST_RE below
 
 const PRE_CACHE = [
   '/PACT/',
@@ -17,6 +17,8 @@ const PRE_CACHE = [
   '/PACT/js/campaign-rules.js',
   '/PACT/js/dm.js',
   '/PACT/js/feedback.js',
+  '/PACT/js/ap-grant-code.js',   // imported by DM Console and Live Sheet (inline module): precached so a first visit that goes offline still links
+  '/PACT/js/account-ui.js',      // classic script in all three tools
   '/PACT/js/ui-helpers.js',
   '/PACT/js/ap-by-level.js',
   '/PACT/js/advancement.js',
@@ -54,8 +56,16 @@ const PRE_CACHE = [
 // THE RULE THIS ENCODES: a module imported by any network-first module must ITSELF be network-first.
 // Mixed freshness across an import edge is not a caching trade-off, it is a broken build. testing/
 // scripts/audit.py now enforces this so it can't be reintroduced by adding an innocent-looking import.
+// ap-grant-code.js and account-ui.js were added on 2026-12-31 for the same reason: tool HTML (network-first)
+// imports them, and an HTML page can add a new named import at any deploy.
 // Everything else (icons, feedback.js) stays cache-first for speed.
-const NETWORK_FIRST_RE = /\.html$|\/PACT\/$|\/js\/(engine|engine-data|character-store|auth|supabase-client|sync|campaign|campaign-rules|dm|ui-helpers|ap-by-level|advancement|economy-bands|character-images)\.js$/;
+
+// How long a network-first request may take before the cached copy is served instead. Without it a weak
+// signal (a phone at a game table) left the page blank until the browser's own very long timeout. The slow
+// request is NOT cancelled: it keeps going in the background and refreshes the cache, so the next load is
+// fresh. With no cached copy yet there is nothing to fall back to, so the page waits for the network.
+const NETWORK_TIMEOUT_MS = 4000;
+const NETWORK_FIRST_RE = /\.html$|\/PACT\/$|\/js\/(engine|engine-data|character-store|auth|supabase-client|sync|campaign|campaign-rules|dm|ui-helpers|ap-by-level|advancement|economy-bands|character-images|ap-grant-code|account-ui)\.js$/;
 
 self.addEventListener('install', e => {
   e.waitUntil(
@@ -90,19 +100,25 @@ self.addEventListener('fetch', e => {
     // Network-first: try the network; serve cached copy only when offline.
     // cache:'no-store' bypasses the browser's/CDN's ordinary HTTP cache — without it, this fetch
     // can silently return a stale response even though the SW strategy is "network-first".
-    e.respondWith(
-      fetch(e.request, { cache: 'no-store' }).then(response => {
-        if (response && response.status === 200) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(e.request, clone));
-        }
-        return response;
-      }).catch(() =>
-        caches.match(e.request).then(cached =>
-          cached || (e.request.mode === 'navigate' ? caches.match('/PACT/index.html') : null)
-        )
-      )
-    );
+    const offlineFallback = () => caches.match(e.request).then(cached =>
+      cached || (e.request.mode === 'navigate' ? caches.match('/PACT/index.html') : null));
+    const net = fetch(e.request, { cache: 'no-store' }).then(response => {
+      if (response && response.status === 200) {
+        const clone = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(e.request, clone));
+      }
+      return response;
+    });
+    e.respondWith(new Promise(resolve => {
+      let settled = false;
+      const done = r => { if (!settled) { settled = true; resolve(r || Response.error()); } };
+      // After the timeout, serve the cached copy if there is one; if not, keep waiting for the network.
+      const timer = setTimeout(() => { caches.match(e.request).then(c => { if (c) done(c); }); }, NETWORK_TIMEOUT_MS);
+      net.then(r => { clearTimeout(timer); done(r); })
+         .catch(() => { clearTimeout(timer); offlineFallback().then(done, () => done(null)); });
+    }));
+    // Let the slow fetch finish (and refresh the cache) even after the cached copy was served.
+    e.waitUntil(net.catch(() => {}));
     return;
   }
 

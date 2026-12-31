@@ -38,8 +38,14 @@ function check(name, ok, detail='') {
 
 // Overrides let a test replace a file's bytes without touching the working tree.
 const overrides = new Map();
+// When > 0, every response is held back this long — a stand-in for a phone on a weak signal.
+let delayMs = 0;
 
-const server = http.createServer((req, res) => {
+const server = http.createServer((req, res0) => {
+  const res = delayMs ? new Proxy(res0, { get(t, k) { const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) : res0;
+  if (delayMs) { const d = delayMs; const _end = res0.end.bind(res0); const _wh = res0.writeHead.bind(res0);
+    let held = null; res0.writeHead = (...a) => { held = a; return res0; };
+    res0.end = (...a) => { setTimeout(() => { if (held) _wh(...held); _end(...a); }, d); return res0; }; }
   const urlPath = decodeURIComponent(req.url.split('?')[0]);
   const rel = urlPath.replace(/^\/PACT\/?/, '') || 'index.html';
   if (overrides.has(rel)) {
@@ -86,7 +92,9 @@ async function main() {
             const keys = (await (await caches.open(names[0])).keys()).map(r => r.url);
             if (keys.length) return { registered: true, scope: reg.scope, caches: names,
                                       cached: keys.length,
-                                      hasStore: keys.some(u => u.includes('character-store')) };
+                                      hasStore: keys.some(u => u.includes('character-store')),
+                                      hasApGrant: keys.some(u => u.includes('/js/ap-grant-code.js')),
+                                      hasAccountUi: keys.some(u => u.includes('/js/account-ui.js')) };
           }
           await new Promise(r => setTimeout(r, 250));
         }
@@ -97,6 +105,8 @@ async function main() {
           swReady.why || swReady.scope || '');
     check('it populates a cache', (swReady.cached || 0) > 0, `${swReady.cached} entries in ${swReady.caches}`);
     check('character-store.js is in the cache', swReady.hasStore === true);
+    check('ap-grant-code.js is precached', swReady.hasApGrant === true);
+    check('account-ui.js is precached', swReady.hasAccountUi === true);
     await p1.close();
 
     // ---- deploy a change: a network-first module starts importing a NEW symbol from another module ----
@@ -131,6 +141,23 @@ async function main() {
     check('the cloud module graph linked against the FRESH dependency', st.probe === 'fresh',
           st.probe === null ? 'probe symbol absent — sync.js failed to link (the 2026-08-03 bug)' : `probe=${st.probe}`);
     await p2.close();
+
+    // ---- visit 3: a weak signal. Every response takes 60 s. Network-first must fall back to the cache
+    // after about 4 s per request instead of hanging; before the timeout existed this page never loaded. ----
+    delayMs = 60000;
+    overrides.clear();
+    const p3 = await ctx.newPage();
+    const t0 = Date.now();
+    await p3.addInitScript(() => { window.__ev = [];
+      ['engine-ready'].forEach(n => document.addEventListener(n, () => window.__ev.push(n))); });
+    p3.goto(`${base}/tools/PACT-CharGen-Webtool.html`, { waitUntil: 'commit', timeout: 50000 }).catch(() => {});
+    let booted = false;
+    try { await p3.waitForFunction(() => window.__ev && window.__ev.includes('engine-ready'), null, { timeout: 40000 }); booted = true; } catch (e) {}
+    const secs = (Date.now() - t0) / 1000;
+    check('on a 60 s-per-response connection the tool still boots from cache', booted, `${secs.toFixed(1)} s`);
+    check('  and in far less than the network delay (timeout worked)', booted && secs < 40, `${secs.toFixed(1)} s`);
+    delayMs = 0;
+    await p3.close();
   } finally {
     await browser.close();
     server.close();
