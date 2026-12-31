@@ -34,3 +34,7 @@ z-uploads/
 # dev/branch-preview/server.mjs's own scratch checkout — a detached-HEAD worktree it creates and
 # re-points on every "Load" click. Never shared, never has anything worth committing.
 dev/branch-preview/worktree/
+
+# Encrypted DB backups written by scripts/db-backup (never commit)
+.pact-backups/
+pact-backups/

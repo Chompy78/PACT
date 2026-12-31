@@ -79,6 +79,9 @@ export async function joinCampaign(code) {
     p_code: (code || '').trim().toUpperCase(),
   });
   if (error) throw error;
+  // The server returns NULL (not an error) for an unknown code so failed guesses can be counted
+  // (sql/migrations/2026-12-31-invite-rate-limit.sql). An older server still raises this same text.
+  if (!data) throw new Error('No campaign with that invite code');
   return data;
 }
 
@@ -115,7 +118,7 @@ export async function redeemDmInvite(token) {
   });
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row) throw new Error('DM invite redemption returned no campaign');
+  if (!row) throw new Error('Invite is invalid or already redeemed');   // zero rows = unknown/dead token (rate-limit migration)
   return { campaignId: row.campaign_id, alreadyMember: row.already_member };
 }
 
@@ -265,7 +268,7 @@ export async function redeemPlayerInvite(token, name) {
   });
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row) throw new Error('Invite redemption returned no character');
+  if (!row) throw new Error('Invite is invalid or already redeemed');   // zero rows = unknown/dead token (rate-limit migration)
   return {
     characterId: row.character_id, startingAp: row.starting_ap, startingBudget: row.starting_budget,
     campaignId: row.campaign_id, isNew: row.is_new,
@@ -284,6 +287,7 @@ export async function bindCharacterToCampaign(characterId, code) {
     p_code: (code || '').trim().toUpperCase(),
   });
   if (error) throw error;
+  if (!data) throw new Error('No campaign with that invite code');   // NULL = unknown code (rate-limit migration)
   return data;
 }
 
@@ -321,7 +325,7 @@ export async function redeemCharacterClaim(token) {
   });
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row) throw new Error('Claim redemption returned no character');
+  if (!row) throw new Error('Claim link is invalid or already used');   // zero rows = unknown/dead token (rate-limit migration)
   return { characterId: row.character_id, campaignId: row.campaign_id, isNew: row.is_new };
 }
 

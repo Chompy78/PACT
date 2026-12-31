@@ -5,9 +5,10 @@
 # bring up a throwaway Postgres + GoTrue + PostgREST for testing/scripts/cloud-e2e.mjs in CI.
 #
 # The test database is built from sql/schema.sql + sql/rls-policies.sql rather than by replaying
-# sql/migrations/. Verified 2026-08-03 that those two files reproduce production exactly — 8 tables,
-# every column, 25 functions — so replaying 21 dated migrations would test the historical path rather
-# than the shipped schema, and would drift the moment a migration was consolidated.
+# sql/migrations/, so it tests the shipped fresh-install path, not the historical one. Whether those two files match
+# production is NOT assumed: the old "verified identical" claim (2026-08-03: 8 tables, 25 functions) is out of date.
+# On 2026-12-31 production had 13 tables / 90 functions / 20 policies; a fresh build had 13 / 88 / 20 (two functions only
+# in migrations). What was and was not checked, and how to re-check read-only: docs/SCHEMA-VERIFICATION.md.
 
 project_id = "pact-local-test"
 

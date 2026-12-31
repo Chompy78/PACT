@@ -1,0 +1,72 @@
+name: Database backup (DRAFT, DISABLED)
+
+# DRAFT — does nothing until John turns it on. Plan and reasons: docs/BACKUP-AND-RESTORE.md. Drafted 2026-12-31.
+#
+# Two switches keep it off:
+#   1. There is NO schedule below (the `schedule:` block is commented out). It can only be started by hand ("Run workflow").
+#   2. Even then the job is skipped unless the repository VARIABLE  PACT_BACKUP_ENABLED  is set to  true.
+#
+# TO TURN IT ON (John, in GitHub: Settings > Secrets and variables > Actions):
+#   Secrets:   PACT_DB_URL                 the database connection string (use the Supabase SESSION POOLER string: GitHub runners
+#                                          often have no IPv6, and the direct host is IPv6-only on the free plan). John adds it himself.
+#              PACT_BACKUP_GPG_PUBLIC_KEY  the ASCII-armoured PUBLIC key (not a secret, but kept here for convenience).
+#   Variables: PACT_BACKUP_ENABLED = true
+#              PACT_BACKUP_GPG_RECIPIENT   the key's email or fingerprint.
+#   Then uncomment the schedule block.
+#
+# SAFETY NOTES
+#   * This repository's Actions artifacts and logs may be readable by anyone if the repo is public [VERIFY visibility]. So the
+#     dump is encrypted with the public key BEFORE it leaves the runner, and nothing here prints the connection string. Keep the
+#     private key off GitHub and off the machine that makes the backups.
+#   * Retention here is the artifact retention (14 days daily, 56 days for the Sunday copy). It is the off-site copy, not the only copy.
+#   * Read-only against the database (pg_dump and SELECTs). Forks cannot read the secrets.
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '15 17 * * *'   # 17:15 UTC daily = early morning in Australia; keeps clear of the 06:00 UTC keep-alive ping
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: ${{ vars.PACT_BACKUP_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Import the PUBLIC encryption key
+        env:
+          KEY: ${{ secrets.PACT_BACKUP_GPG_PUBLIC_KEY }}
+        run: |
+          test -n "$KEY" || { echo "PACT_BACKUP_GPG_PUBLIC_KEY is not set"; exit 1; }
+          printf '%s\n' "$KEY" | gpg --batch --import
+
+      - name: Dump, encrypt
+        env:
+          PACT_DB_URL: ${{ secrets.PACT_DB_URL }}
+          PACT_GPG_RECIPIENT: ${{ vars.PACT_BACKUP_GPG_RECIPIENT }}
+          PACT_BACKUP_DIR: ${{ github.workspace }}/.pact-backups   # inside the workspace so hashFiles() below can see the Sunday copy
+        run: scripts/db-backup/pact-db-backup.sh
+
+      - name: Upload (encrypted file only), 14-day retention
+        uses: actions/upload-artifact@v4
+        with:
+          name: pact-db-daily-${{ github.run_id }}
+          path: .pact-backups/daily/pact-*.tar.gpg
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload the Sunday copy, 56-day retention
+        if: ${{ hashFiles('.pact-backups/weekly/pact-*.tar.gpg') != '' }}   # only exists on a Sunday run
+        uses: actions/upload-artifact@v4
+        with:
+          name: pact-db-weekly-${{ github.run_id }}
+          path: .pact-backups/weekly/pact-*.tar.gpg
+          retention-days: 56
