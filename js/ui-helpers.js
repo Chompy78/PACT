@@ -70,6 +70,41 @@ function flash(msg, kind) {
   flash._t = setTimeout(() => { f.style.display = 'none'; }, 2600);
 }
 
+/* Non-blocking "could not save a local copy" banner (fix/storage-import-sw-reliability).
+   Shown when the browser refuses a localStorage write (storage full, blocked, private mode). It stays
+   until dismissed or until a later save succeeds (call pactStorageWarning(false)), because a toast that
+   vanishes after 2.6 s is exactly how this failure went unnoticed. `exportFn` is the tool's own
+   "save to a file" action, wired to the Export now button.
+   pactStorageWarning(true, exportFn) shows it; pactStorageWarning(false) clears it. Idempotent. */
+function pactStorageWarning(failed, exportFn) {
+  var b = document.getElementById('pactStorageWarn');
+  if (!failed) { if (b) b.remove(); return; }
+  if (b) return;
+  b = document.createElement('div');
+  b.id = 'pactStorageWarn';
+  b.setAttribute('role', 'alert');
+  b.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:10002;background:#7a4a00;color:#fff;' +
+    'padding:8px 12px;border-radius:8px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.35);' +
+    'display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+  var t = document.createElement('span');
+  t.style.flex = '1 1 220px';
+  t.textContent = 'Could not save a local copy (storage full). Your cloud copy is safe if you are signed in. Export now to keep a file.';
+  b.appendChild(t);
+  if (typeof exportFn === 'function') {
+    var e = document.createElement('button');
+    e.type = 'button'; e.id = 'pactStorageWarnExport'; e.textContent = 'Export now';
+    e.style.cssText = 'padding:4px 10px;border-radius:6px;border:0;font-weight:700;cursor:pointer';
+    e.onclick = function () { try { exportFn(); } catch (x) {} };
+    b.appendChild(e);
+  }
+  var d = document.createElement('button');
+  d.type = 'button'; d.textContent = 'Dismiss'; d.setAttribute('aria-label', 'Dismiss storage warning');
+  d.style.cssText = 'padding:4px 10px;border-radius:6px;border:0;cursor:pointer';
+  d.onclick = function () { b.remove(); };
+  b.appendChild(d);
+  document.body.appendChild(b);
+}
+
 function _csCopy(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) {

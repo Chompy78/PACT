@@ -177,10 +177,20 @@ function lsGet(id) {
   try { return JSON.parse(localStorage.getItem(LS_PREFIX + id)); }
   catch { return null; }
 }
+/** Writes the local copy. Returns true on success, false if the browser refused (storage full, blocked,
+ *  private mode). It never throws: a failed LOCAL save must not stop the CLOUD push that follows it —
+ *  the cloud copy is the safe one when the device is out of room. Callers that can tell the player
+ *  (saveCharacter's `localFailed`) do; the many internal callers that only mirror server values ignore it. */
 function lsSet(rec) {
-  localStorage.setItem(LS_PREFIX + rec.id, JSON.stringify(rec));
-  const idx = lsIndex();
-  if (!idx.includes(rec.id)) { idx.push(rec.id); localStorage.setItem(LS_INDEX, JSON.stringify(idx)); }
+  try {
+    localStorage.setItem(LS_PREFIX + rec.id, JSON.stringify(rec));
+    const idx = lsIndex();
+    if (!idx.includes(rec.id)) { idx.push(rec.id); localStorage.setItem(LS_INDEX, JSON.stringify(idx)); }
+    return true;
+  } catch (e) {
+    try { console.warn('PACT sync: local save failed', e); } catch {}
+    return false;
+  }
 }
 function lsIndex() {
   try { return JSON.parse(localStorage.getItem(LS_INDEX)) || []; }
@@ -222,7 +232,9 @@ function _nameToKeep(incoming, existing) {
 /**
  * Save a character. Writes localStorage immediately (offline-safe), then tries
  * to push to Supabase. ap is never sent — it stays whatever the server holds.
- * @returns {Promise<{id:string, synced:boolean, conflict?:boolean, error?:Error}>}
+ * @returns {Promise<{id:string, synced:boolean, localFailed?:boolean, conflict?:boolean, error?:Error}>}
+ * `localFailed:true` means the browser refused the local write (storage full/blocked); the cloud push
+ * was still attempted. The tool should warn the player (see pactStorageWarning in js/ui-helpers.js).
  * `conflict:true` means the server row moved on since this copy was loaded — the local edit is kept
  * and the record stays dirty; the caller must tell the user rather than retrying blindly.
  */
@@ -285,33 +297,37 @@ export async function saveCharacter({ id, name, kind, stats, campaignId }) {
   // lands while this push is in flight bumps editSeq again and is correctly still "unsaved" once this
   // push confirms. See applyServerMeta()/getSyncState().
   const capturedSeq = rec.editSeq;
-  lsSet(rec);
+  const localOk = lsSet(rec);
+  // `localFailed` rides on every result below so the tool can show "could not save a local copy".
+  // The cloud push is NEVER skipped because the local write failed.
+  const localFailed = !localOk;
   if (migratedFrom) _pageBase.set(id, base);   // follow the id across a legacy-id migration
   // Drop the old key only after the new one is written, so a crash mid-migration loses nothing.
-  if (migratedFrom) lsRemove(migratedFrom);
+  // If the new key could not be written, keep the old one: it is the only local copy there is.
+  if (migratedFrom && localOk) lsRemove(migratedFrom);
 
-  if (!navigator.onLine) return { id, synced: false, migratedFrom };
+  if (!navigator.onLine) return { id, synced: false, migratedFrom, localFailed };
   // A seal rejection is PERMANENT for this copy of the character, unlike every other failure here.
   // Retrying it cannot ever succeed — the server is refusing this history, not this attempt — so the
   // ordinary "stays dirty, will retry" path would spin on every autosave and leave the sync chip
   // showing unsaved for ever. Stop until the page reloads the authoritative copy, which is the only
   // thing that can fix it (feat/session-seal Phase 2, owner decision L1).
-  if (_sealBlocked.has(id)) return { id, synced: false, sealed: true, migratedFrom };
+  if (_sealBlocked.has(id)) return { id, synced: false, sealed: true, migratedFrom, localFailed };
   _pushInFlight.add(id);
-  try { await pushCharacter(rec, capturedSeq); return { id, synced: true, migratedFrom }; }
+  try { await pushCharacter(rec, capturedSeq); return { id, synced: true, migratedFrom, localFailed }; }
   catch (error) {
     if (isSealRejection(error)) {
       _sealBlocked.add(id);
-      return { id, synced: false, sealed: true, error, migratedFrom };
+      return { id, synced: false, sealed: true, error, migratedFrom, localFailed };
     }
     // See DeletedError/pushCharacter()'s zero-rows branch: this device's own delete beat this push.
     // Nothing is left to keep "dirty" (deleteCharacter() already lsRemove()'d the local record), and
     // unlike a conflict, retrying this write could never succeed.
-    if (error && error.deleted) return { id, synced: false, deleted: true, error, migratedFrom };
+    if (error && error.deleted) return { id, synced: false, deleted: true, error, migratedFrom, localFailed };
     // A name clash cannot succeed on retry either, but unlike a seal it is fixed by the player's own next
     // edit (a rename), so nothing is blocked: the record stays dirty and the next save tries again.
-    if (isDuplicateNameRejection(error)) return { id, synced: false, duplicateName: true, error, migratedFrom };
-    return { id, synced: false, conflict: !!error.conflict, staleCopy: !!error.staleCopy, error, migratedFrom };   // stays dirty, will retry
+    if (isDuplicateNameRejection(error)) return { id, synced: false, duplicateName: true, error, migratedFrom, localFailed };
+    return { id, synced: false, conflict: !!error.conflict, staleCopy: !!error.staleCopy, error, migratedFrom, localFailed };   // stays dirty, will retry
   }
   finally { _pushInFlight.delete(id); }
 }
@@ -1132,10 +1148,23 @@ export async function syncAll() {
   if (error) throw error;
   const tombstoned = new Set(lsDeletes());
   const ids = new Set([...lsIndex(), ...data.map(c => c.id)].filter(id => !tombstoned.has(id)));
+  // Up to SYNC_CONCURRENCY reconciles at once instead of one full-row request after another (a player
+  // with 8 characters waited for 8 round trips in series on every tool open). Each id is still reconciled
+  // exactly once and independently; a failure is skipped and retried on the next load, as before, and is
+  // now also COUNTED (`failed`, `failedIds`) so a caller can tell "all failed" from "nothing to do".
+  const queue = [...ids];
   let n = 0;
-  for (const id of ids) { try { await reconcile(id); n++; } catch { /* skip, retry later */ } }
-  return { synced: n };
+  const failedIds = [];
+  const worker = async () => {
+    while (queue.length) {
+      const id = queue.shift();
+      try { await reconcile(id); n++; } catch { failedIds.push(id); /* skip, retry later */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SYNC_CONCURRENCY, queue.length) }, worker));
+  return { synced: n, failed: failedIds.length, failedIds };
 }
+const SYNC_CONCURRENCY = 4;
 
 /** Wire up auto-sync: reconnect + on load (when signed in & online). */
 export function initSync() {

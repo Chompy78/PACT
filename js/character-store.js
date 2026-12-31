@@ -96,6 +96,39 @@ export function readCharacterEnvelope(json) {
   return d;
 }
 
+// Sanity check for a file the player picked to import (fix/storage-import-sw-reliability). Looser than
+// readCharacterEnvelope(): the Live Sheet also accepts older untagged files, so the schema tag is only
+// checked when present. It refuses what cannot be a character at all: not an object, a LOG that is not
+// an array, an event that is not an object with a string `type`, a schema tag from a different format, or
+// a SEQ/id of the wrong kind. Returns { ok:true } or { ok:false, reason } (plain English, shown to the player).
+export function validateImportedCharacter(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, reason: 'the file is not a PACT character (it is not a JSON object).' };
+  if (d.schema !== undefined && !(typeof d.schema === 'string' && d.schema.indexOf('pact-character/') === 0))
+    return { ok: false, reason: 'the file says it is a different kind of data (' + String(d.schema).slice(0, 40) + ').' };
+  if (!Array.isArray(d.LOG)) return { ok: false, reason: 'the file has no character history (LOG) to load.' };
+  for (let i = 0; i < d.LOG.length; i++) {
+    const e = d.LOG[i];
+    if (!e || typeof e !== 'object' || Array.isArray(e) || typeof e.type !== 'string' || !e.type)
+      return { ok: false, reason: 'history entry ' + (i + 1) + ' is not a valid event, so loading it would break the sheet.' };
+  }
+  if (d.SEQ !== undefined && !(typeof d.SEQ === 'number' && isFinite(d.SEQ))) return { ok: false, reason: 'the file has a bad SEQ number.' };
+  if (d.id !== undefined && d.id !== null && typeof d.id !== 'string') return { ok: false, reason: 'the file has a bad character id.' };
+  return { ok: true };
+}
+
+// Is an imported file older than the copy the cloud (or this device's cache of it) holds for the same
+// character id? The field compared is the EVENT COUNT: `LOG.length` of the file against
+// `stats.LOG.length` of the stored record. The log only ever grows (undo adds a reversing event; it never
+// removes one), so a shorter log for the same id is an older save. Files carry no timestamp, so count is
+// the revision. Returns a warning sentence, or null when the file is as long or longer.
+export function importOlderThanCloudWarning(fileLog, cloudLog) {
+  if (!Array.isArray(fileLog) || !Array.isArray(cloudLog)) return null;
+  if (cloudLog.length <= fileLog.length) return null;
+  return 'This file looks OLDER than the saved copy of the same character: the file has ' + fileLog.length +
+         ' history events, the saved copy has ' + cloudLog.length + '. Importing it will replace the newer history' +
+         ' and your next save will write the older one over the cloud copy.';
+}
+
 // Tamper-evidence verdict for a would-be character file (D-GH48) — the read-side mirror of
 // buildCharacterEnvelope's signing. Every tool's file-read path routes through this ONE function instead
 // of poking at verifyPayload().status itself, so the "is this file tampered?" predicate is defined once
@@ -223,22 +256,96 @@ function _recentRead() {
   if (!s || typeof s !== 'object') s = {};
   return { chars: Array.isArray(s.chars) ? s.chars : [], saves: Array.isArray(s.saves) ? s.saves : [] };
 }
+// Total size cap for the recent store, in characters of its JSON text. A 280-event character
+// (a 65 KB log) used to make an 844 KB store, because every ring slot and every "chars" entry held a
+// full copy of the log (about 15 copies in all). Local storage is shared with the real autosave slot
+// and the sync cache, so this store must never be the reason they run out of room.
+export const RECENT_MAX_BYTES = 400000;
+
+/** Trim `store` in place until its JSON is at most `cap` characters. Oldest first, and the current
+ *  character (chars[0], the newest snapshot) is never dropped by the size rule alone:
+ *    1. oldest ring slots, down to one;  2. older "chars" entries (index 1 up), oldest first;
+ *    3. the ring's last slot (chars[0] still holds the same current state).
+ *  Returns the store. Sizes are measured once per snapshot, so this is linear, not a re-stringify loop. */
+export function trimRecentToBytes(store, cap = RECENT_MAX_BYTES) {
+  const len = x => { try { return JSON.stringify(x).length; } catch (e) { return 0; } };
+  const sizes = new Map();
+  const sz = x => { if (!sizes.has(x)) sizes.set(x, len(x)); return sizes.get(x); };
+  const total = () => 40 + store.saves.reduce((n, x) => n + sz(x) + 1, 0) + store.chars.reduce((n, x) => n + sz(x) + 1, 0);
+  while (total() > cap && store.saves.length > 1) store.saves.pop();
+  while (total() > cap && store.chars.length > 1) store.chars.pop();
+  while (total() > cap && store.saves.length > 0) store.saves.pop();
+  return store;
+}
+
 function _recentWrite(store) {
+  trimRecentToBytes(store);
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(store)); }
   catch (e) {
-    // Quota: shed the oldest half of the (larger) ring and retry once, then give up silently — the recent
-    // store must never be the thing that makes a real autosave fail.
+    // Quota: shed to half the cap, then to the current character alone, and give up silently — the
+    // recent store must never be the thing that makes a real autosave fail.
     try {
-      store.saves = store.saves.slice(0, Math.max(2, Math.floor(store.saves.length / 2)));
+      trimRecentToBytes(store, Math.floor(RECENT_MAX_BYTES / 2));
       localStorage.setItem(RECENT_KEY, JSON.stringify(store));
-    } catch (e2) {}
+    } catch (e2) {
+      try {
+        store.saves = []; store.chars = store.chars.slice(0, 1);
+        localStorage.setItem(RECENT_KEY, JSON.stringify(store));
+      } catch (e3) {}
+    }
   }
 }
 function _charKeyOf(s) { return s.id || ('name:' + (s.name || '')); }
 
 // Record one autosave snapshot into the shared recent store. Best-effort; never throws.
 // `entry`: { tool:'chargen'|'livesheet', id, name, rules, LOG, SEQ }.
+//
+// DEBOUNCED (fix/storage-import-sw-reliability). The write below parses and rewrites the whole recent store
+// (about 12 ms per call in Node for the old 844 KB store; more on a phone), and the tools call this on EVERY
+// edit. So a call now only remembers the newest entry and arms a TRAILING timer: the write happens
+// RECENT_DEBOUNCE_MS after the last edit, and never more than RECENT_MAX_WAIT_MS after the first unsaved
+// one, so a long burst of typing still checkpoints. The pending entry is flushed at once when the page is
+// hidden or closing (pagehide / visibilitychange to hidden) and by flushRecentAutosave(), so no edit that
+// reached this function can be lost to the delay. (The tools' OWN autosave slot is separate and still
+// synchronous; this store only feeds the landing page's "Continue" list.)
+export const RECENT_DEBOUNCE_MS = 2000;
+export const RECENT_MAX_WAIT_MS = 10000;
+let _pendingEntry = null, _pendingSince = 0, _pendingTimer = null, _flushHooked = false;
+
 export function recordAutosave(entry) {
+  try {
+    if (!entry || !Array.isArray(entry.LOG)) return;
+    _hookFlushOnHide();
+    // A different character or tool than the one waiting: write the waiting one first, so a switch never
+    // swallows it (the coalescing below only ever merges SAME-character edits).
+    if (_pendingEntry && (_pendingEntry.id !== entry.id || _pendingEntry.tool !== entry.tool)) flushRecentAutosave();
+    const now = Date.now();
+    if (!_pendingEntry) _pendingSince = now;
+    _pendingEntry = entry;
+    if (_pendingTimer) clearTimeout(_pendingTimer);
+    const wait = Math.max(0, Math.min(RECENT_DEBOUNCE_MS, _pendingSince + RECENT_MAX_WAIT_MS - now));
+    _pendingTimer = setTimeout(flushRecentAutosave, wait);
+  } catch (e) { /* best-effort */ }
+}
+
+/** Write any waiting snapshot now. Safe to call at any time; no-op when nothing is waiting. */
+export function flushRecentAutosave() {
+  if (_pendingTimer) { clearTimeout(_pendingTimer); _pendingTimer = null; }
+  const e = _pendingEntry; _pendingEntry = null;
+  if (e) _recordAutosaveNow(e);
+}
+
+function _hookFlushOnHide() {
+  if (_flushHooked) return;
+  _flushHooked = true;
+  try {
+    if (typeof addEventListener === 'function') addEventListener('pagehide', flushRecentAutosave);
+    if (typeof document !== 'undefined' && document.addEventListener)
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushRecentAutosave(); });
+  } catch (e) {}
+}
+
+function _recordAutosaveNow(entry) {
   try {
     if (!entry || !Array.isArray(entry.LOG)) return;
     const LOG = entry.LOG;
@@ -286,6 +393,7 @@ export function recordAutosave(entry) {
 // resumable snapshots ({ tool, id, name, rules, ts, logLen, LOG, SEQ }), newest-first. Never throws.
 export function readRecent() {
   try {
+    flushRecentAutosave();   // same-page callers see their own latest edit
     const store = _recentRead();
     const clean = a => a.filter(s => s && Array.isArray(s.LOG) && (s.LOG.length || s.name))
                         .map(s => ({ tool: s.tool || null, id: s.id || null, name: s.name || '',

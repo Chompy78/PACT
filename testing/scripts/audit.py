@@ -242,12 +242,40 @@ def check_sw_import_freshness(rep):
                            "extend it before adding another layout" % (importer, spec))
             elif dep[:-3] not in fresh:
                 bad.append("%s.js (network-first) imports %s (cache-first)" % (importer, spec))
+    # HTML pages are network-first too (NETWORK_FIRST_RE starts with \.html$), so an import written INSIDE
+    # a page — `<script type="module">` static `import ... from '../js/x.js'` or a dynamic `import('...')` —
+    # is an edge from a network-first importer exactly like the js/*.js ones above. The original check
+    # read only js/*.js, which is how a page importing a cache-first module could ship (the
+    # ap-grant-code.js case found in the 2026-12-31 review). Classic <script src> tags are not checked:
+    # they define globals rather than named exports, so they cannot fail at link time.
+    html_edges = 0
+    mod_re = re.compile(r"<script\b[^>]*\btype\s*=\s*[\"']module[\"'][^>]*>(.*?)</script>", re.DOTALL | re.IGNORECASE)
+    spec_re = re.compile(r"""(?:from\s+|import\s*\(\s*|import\s+)['"]((?:\.{1,2}/)+js/[A-Za-z0-9_./-]+\.js)['"]""")
+    for hf in sorted(REPO.rglob("*.html")):
+        rel = hf.relative_to(REPO).as_posix()
+        if rel.startswith(("node_modules/", "docs/", "testing/", "dev/", "source-assets/")):
+            continue
+        try:
+            htxt = hf.read_text(encoding="utf8")
+        except Exception:
+            continue
+        for blk in mod_re.findall(htxt):
+            for spec in spec_re.findall(blk):
+                html_edges += 1
+                dep = spec.split("/js/", 1)[1]
+                if dep.startswith("vendor/"):
+                    continue
+                if "/" in dep:
+                    bad.append("%s imports js/%s — this check only reasons about js/*.js and js/vendor/" % (rel, dep))
+                elif dep[:-3] not in fresh:
+                    bad.append("%s (network-first page, inline module) imports js/%s (cache-first)" % (rel, dep))
     if bad:
         for b in bad:
             rep.fail(b + " — a stale dependency breaks the importer at link time; "
                          "add it to NETWORK_FIRST_RE and bump CACHE_NAME")
     else:
         rep.ok("all %d import edges from network-first modules stay network-first" % edges)
+        rep.ok("all %d inline-module imports in HTML pages point at network-first modules" % html_edges)
 
 
 def check_icons_and_404(rep):

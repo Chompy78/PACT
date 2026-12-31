@@ -78,7 +78,7 @@
    keep the cosmetic version labels in sync, and preserve the no-dependency constraint.
 ═══════════════════════════════════════════════════════════════════════════════
 -->
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://piuprrrnaotrtxucrtsb.supabase.co; connect-src 'self' https://piuprrrnaotrtxucrtsb.supabase.co; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <link rel="manifest" href="/PACT/manifest.json"><link rel="icon" type="image/png" href="../assets/icons/PACT_favicon.png"><link rel="apple-touch-icon" href="/PACT/icons/apple-touch-icon.png"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PACT Character Generator — Web Tool v1.729 · Rules v0.390</title><style>
 :root{--navy:#1F3864;--blue:#2E5496;--teal:#2F6F6A;--lt:#DEE7F4;--ink:#222;--grey:#666;--line:#C3D0E6;
@@ -5628,6 +5628,7 @@ async function _cgCloudPushOnce(){
     // notice was reachable only from the gate on the NEXT push — which a player who stopped editing
     // never schedules.
     if(res&&res.sealed) _cgSealNotice();
+    if(res&&res.localFailed&&typeof pactStorageWarning==='function')pactStorageWarning(true,_cgExportNow);   // fix/storage-import-sw-reliability
     // feat/unique-character-names: once per name — the player's fix (a rename) is itself an edit that retries.
     if(res&&res.duplicateName) _cgDupNameNotice(stats.name);
   }catch(e){ /* deliberately silent: the local autosave already holds the work and sync.js leaves the
@@ -5720,7 +5721,8 @@ function _cgAutosaveEnvelope(){var e=_cgEnvelope(false);
     else if(window._syncBridge&&window._syncBridge.getPageBase)e.cloudBase=window._syncBridge.getPageBase(currentCharId());
   }catch(x){}
   return e;}
-function _cgAutosave(){try{localStorage.setItem(CG_AUTOSAVE_KEY,JSON.stringify(_cgAutosaveEnvelope()));}catch(e){}
+function _cgExportNow(){var b=document.getElementById('cgLocalSaveBtn');if(b)b.click();}
+function _cgAutosave(){try{localStorage.setItem(CG_AUTOSAVE_KEY,JSON.stringify(_cgAutosaveEnvelope()));if(typeof pactStorageWarning==='function')pactStorageWarning(false);}catch(e){console.error('PACT CharGen: local autosave failed',e);if(typeof pactStorageWarning==='function')pactStorageWarning(true,_cgExportNow);}
   // Closes the debounce blind window (docs/plans/2026-08-08-shared-sync-chip-part-b.md, B1): this runs
   // on every edit, synchronously, well before _cgCloudAutosave()'s 3s debounce fires — noteEdit() is
   // what lets the chip see "unsaved" immediately instead of only after a push is actually attempted.
