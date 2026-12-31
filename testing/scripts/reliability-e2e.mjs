@@ -3,6 +3,9 @@
  *      banner with an Export now button; it clears on the next successful local save.
  *   2. Live Sheet import: a nonsense file is refused with the live state untouched; a file older than the saved
  *      copy of the same character asks with a warning naming both event counts; a current file imports as before.
+ *   3. Content-Security-Policy meta on the four tool pages: nothing the pages normally do is blocked (no
+ *      securitypolicyviolation events, no CSP console errors), and the policy is really enforced (a request to a
+ *      foreign host is blocked).
  *   (later sections are appended by the later commits on this branch)
  *
  *   NODE_PATH=<dir with playwright> node testing/scripts/reliability-e2e.mjs      (expect 0 failed)
@@ -139,6 +142,46 @@ section('2. Live Sheet import: refuse nonsense, warn when older than the saved c
   check('a file that is as new or newer shows only the usual confirm (no warning)', !!c2 && !/OLDER/.test(c2.msg), c2 && c2.msg);
   check('no page errors', errs.length === 0, errs.join(' | '));
   await ctx.close();
+}
+
+section('3. Content-Security-Policy: pages work, policy is live');
+{
+  const pages = [['CharGen', CG_URL], ['Live Sheet', LS_URL], ['DM Console', `${base}/tools/DM-Console.html`], ['Characters', `${base}/tools/characters.html`]];
+  for (const [label, url] of pages) {
+    const ctx = await browser.newContext({ acceptDownloads: true });
+    await ctx.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); });
+    const page = await ctx.newPage();
+    const errs = [], cons = [];
+    page.on('pageerror', e => errs.push(String(e)));
+    page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) cons.push(m.text().slice(0, 160)); });
+    page.on('dialog', d => d.accept());
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForTimeout(label === 'Characters' ? 1500 : 3500);
+    const hasMeta = await page.evaluate(() => !!document.querySelector('meta[http-equiv="Content-Security-Policy"]'));
+    check(label + ': CSP meta present', hasMeta);
+    const body = await page.evaluate(() => document.body.innerText.trim().length);
+    check(label + ': page rendered', body > 100, body + ' chars');
+    // poke the paths most likely to trip a policy: blob export link, data: image, inline handler, Supabase host
+    const poke = await page.evaluate(async () => {
+      const out = {};
+      try { const u = URL.createObjectURL(new Blob(['{}'], { type: 'application/json' })); const a = document.createElement('a'); a.href = u; a.download = 'x.json'; document.body.appendChild(a); a.click(); a.remove(); out.blob = 'ok'; } catch (e) { out.blob = String(e); }
+      try { const i = new Image(); i.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='; await i.decode(); out.data = 'ok'; } catch (e) { out.data = String(e); }
+      try { const d = document.createElement('div'); d.setAttribute('onclick', 'window.__inline=1'); document.body.appendChild(d); d.click(); out.inline = window.__inline === 1 ? 'ok' : 'blocked'; d.remove(); } catch (e) { out.inline = String(e); }
+      try { await fetch('https://piuprrrnaotrtxucrtsb.supabase.co/rest/v1/', { mode: 'no-cors' }); out.supabase = 'allowed'; } catch (e) { out.supabase = 'network-only:' + (window.__csp.some(v => /supabase/.test(v)) ? 'CSP-BLOCKED' : 'no CSP block'); }
+      try { await fetch('https://example.com/', { mode: 'no-cors' }); out.foreign = 'allowed'; } catch (e) { out.foreign = 'blocked'; }
+      return out;
+    });
+    await page.waitForTimeout(500);
+    const viol = await page.evaluate(() => window.__csp.slice());
+    const supabaseBlocked = viol.some(v => /supabase/.test(v));
+    check(label + ': blob export, data: image and inline handler work', poke.blob === 'ok' && poke.data === 'ok' && poke.inline === 'ok', JSON.stringify(poke));
+    check(label + ': the project Supabase host is NOT blocked by the policy', !supabaseBlocked, JSON.stringify(viol));
+    check(label + ': a foreign host IS blocked (policy is enforced)', poke.foreign === 'blocked' && viol.some(v => /connect-src/.test(v) && /example\.com/.test(v)), JSON.stringify(viol));
+    const otherViol = viol.filter(v => !/example\.com/.test(v) && !/supabase/.test(v));
+    check(label + ': no other policy violations while loading', otherViol.length === 0 && cons.filter(c => !/example\.com/.test(c)).length === 0, JSON.stringify(otherViol.concat(cons)));
+    check(label + ': no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));
+    await ctx.close();
+  }
 }
 
 //SECTIONS
