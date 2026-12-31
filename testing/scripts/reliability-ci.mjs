@@ -166,6 +166,41 @@ console.log('\nreliability — storage failures and sync fan-out\n');
   delete globalThis.localStorage;
 }
 
+// --- 4. import validation and the "older than the saved copy" comparison -------------------------------
+{
+  const CS = await import(pathToFileURL(join(REPO, 'js/character-store.js')).href + '?imp');
+  const good = { schema: 'pact-character/1', name: 'T', LOG: [{ seq: 1, type: 'award', amount: 5 }], SEQ: 2, id: 'a-b' };
+  ok('a normal envelope is accepted', CS.validateImportedCharacter(good).ok);
+  ok('an old untagged file (no schema, no id) is accepted', CS.validateImportedCharacter({ LOG: [{ type: 'name', name: 'x' }] }).ok);
+  const bad = (name, d) => { const r = CS.validateImportedCharacter(d); ok('refused: ' + name + (r.reason ? ' (' + r.reason + ')' : ''), r.ok === false && !!r.reason); };
+  bad('null', null); bad('an array', []); bad('a string', 'hi');
+  bad('LOG is not an array', { schema: 'pact-character/1', LOG: 'oops' });
+  bad('no LOG at all', { schema: 'pact-character/1', name: 'x' });
+  bad('an event without a type', { LOG: [{ amount: 1 }] });
+  bad('an event that is a number', { LOG: [3] });
+  bad('a different schema tag', { schema: 'something-else/1', LOG: [] });
+  bad('SEQ is a string', { LOG: [], SEQ: 'x' });
+  bad('id is an object', { LOG: [], id: {} });
+  // every real event fixture shipped with the repo must still be accepted (no false refusals)
+  const { readdirSync } = await import('node:fs');
+  let fx = 0, refused = [];
+  for (const sub of ['events', 'live-sheets']) {
+    let files = []; try { files = readdirSync(join(REPO, 'testing/fixtures', sub)).filter(f => f.endsWith('.json')); } catch (e) {}
+    for (const f of files) {
+      let j; try { j = JSON.parse(readFileSync(join(REPO, 'testing/fixtures', sub, f), 'utf8')); } catch (e) { continue; }
+      const d = j && j.LOG ? j : (j && Array.isArray(j.events) ? { LOG: j.events } : null);
+      if (!d) continue; fx++;
+      if (!CS.validateImportedCharacter(d).ok) refused.push(f);
+    }
+  }
+  ok(`real fixtures with a LOG are all accepted (${fx} checked${refused.length ? ', refused: ' + refused.join(',') : ''})`, fx > 0 && refused.length === 0);
+  const L = n => Array.from({ length: n }, (_, i) => ({ type: 'x', seq: i }));
+  ok('file with fewer events than the saved copy -> warning naming both counts', /file has 3 .* saved copy has 5/.test(CS.importOlderThanCloudWarning(L(3), L(5)) || ''));
+  ok('file with the same number of events -> no warning', CS.importOlderThanCloudWarning(L(5), L(5)) === null);
+  ok('file with more events than the saved copy -> no warning', CS.importOlderThanCloudWarning(L(7), L(5)) === null);
+  ok('no saved copy -> no warning', CS.importOlderThanCloudWarning(L(7), undefined) === null);
+}
+
 rmSync(dir, { recursive: true, force: true });
 console.log(`\n${fail ? '✗' : '✓'} ${pass} passed / ${fail} failed`);
 process.exit(fail ? 1 : 0);

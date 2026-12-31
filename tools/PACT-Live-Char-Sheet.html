@@ -1728,7 +1728,21 @@ function _apNudgeBanner(spent){
 // older untagged/CharGen-tagged LOG file — the `if(d.LOG)` check already tolerated the shape structurally;
 // the fix here is restoring `id` when the file has one (it never did before this), so a file round-tripped
 // out and back in keeps its identity instead of silently minting a new character each time.
-function importJSON(file){ const fr=new FileReader(); fr.onload=e=>{try{const d=JSON.parse(e.target.result);
+function importJSON(file){ const fr=new FileReader(); fr.onload=async e=>{try{const d=JSON.parse(e.target.result);
+  // fix/storage-import-sw-reliability: refuse a file that cannot be a character BEFORE anything is replaced (a non-array
+  // LOG used to be assigned straight into the live state and break render()).
+  const _vf=window.validateImportedCharacter?window.validateImportedCharacter(d):{ok:!!(d&&Array.isArray(d.LOG))};
+  if(!_vf.ok){alert('This file cannot be imported: '+(_vf.reason||'it is not a PACT character file.'));return;}
+  // Warn when the file is older than the saved copy of the same character. Compares the EVENT COUNT of the file's LOG
+  // with `stats.LOG` of the record peekCharacter() returns (this device's cached copy, else the cloud row). Best-effort:
+  // offline, signed out, or slower than 3 s means no comparison and the usual confirm below.
+  let _olderMsg='';
+  try{
+    if(d.id&&window._syncBridge&&window._syncBridge.peekCharacter&&window.importOlderThanCloudWarning){
+      const _rec=await Promise.race([window._syncBridge.peekCharacter(String(d.id)),new Promise(function(r){setTimeout(function(){r(null);},3000);})]);
+      _olderMsg=window.importOlderThanCloudWarning(d.LOG,_rec&&_rec.stats&&_rec.stats.LOG)||'';
+    }
+  }catch(_x){}
   // Tamper-evidence (D-GH48): verify the INCOMING file before save() re-signs it with the current
   // contents. Non-blocking — a hand-edited/corrupted file is flagged but still loads.
   const _tampered=!!(window.verifyCharacterEnvelope&&window.verifyCharacterEnvelope(d).tampered);
@@ -1741,7 +1755,7 @@ function importJSON(file){ const fr=new FileReader(); fr.onload=e=>{try{const d=
   // that distinction and this copy had dropped it.
   if(d.LOG&&((d.id&&String(d.id)!==String(currentCharId()))||!_lsBlockedBySeal('Importing over this character',
       'Import a file that carries its own character id instead, or open the other character from \u2601 Cloud \u2192 Load.'))
-    &&confirm('Import will replace your current character and its history. Continue?')){_lsResetCloudApState();LOG=d.LOG;SEQ=d.SEQ||(LOG.length+1);loadedRules=d.rules||null;
+    &&confirm((_olderMsg?'\u26A0 '+_olderMsg+'\n\n':'')+'Import will replace your current character and its history. Continue?')){_lsResetCloudApState();LOG=d.LOG;SEQ=d.SEQ||(LOG.length+1);loadedRules=d.rules||null;
     // fix/livesheet-name-description-notes (D1): a file with no id is a DIFFERENT character, not this one — mint a fresh id, as
     // CharGen's applyBuild() already does. Keeping the previous id made the next cloud push overwrite the previous character's
     // row, and the notes copy-in import the previous character's device-local notes into it.
@@ -3480,7 +3494,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')closeInfo();
   // without cloud features. Splitting them means the engine half cannot be taken down by the cloud
   // half; the worst case is now local-only mode, which this app already supports.
   import { speedTraitAddsNothing, allNameableSlots, namesGate, validate, RULE_BAN_FIELDS, DATA, compute, baseBuild, packTraitsFor, MUT, requiredHD, skillMods, weaponAttack, lineageSpellHD, lineageSpellLabel, grantedSpells, freeProfs, profGrantSources, ownedChoiceGrants, widenedLists, saveMods, FEAT_ALIAS, ownsAbility, priceOf as _enginePriceOf, purchaseLegality as _enginePurchaseLegality, postLockAllowance, creationLockState as _engineCreationLockState, creationCeiling, wouldExceedCeiling, undoFloor, sealedFloor, foldBuild as _engineFoldBuild, activeEvents as _engineActiveEvents, economy as _engineEconomy, earnedWithDm, purchaseCost, priceLabel, wealthLedger, wealthWithDm, walletState, walletCheck, formatDowntime, resolveEconomySetting, resolveEconomyRules, resolveDowntimeWindow, economyOn, tradeCoinTime, chargesGoldAndTime, armourEligible, campaignLanguages, MAGE_ARMOR } from '../js/engine.js';
-  import { genCharId, writeHandoff, takeHandoff, sweepExpiredHandoffs, CHAR_SCHEMA, buildCharacterEnvelope, readCharacterEnvelope, verifyCharacterEnvelope, recordAutosave } from '../js/character-store.js';   // shared transport/storage glue (D-GH38/D-GH40); verify = tamper-evidence (D-GH48); recordAutosave feeds the landing "Continue" list (feat/continue-recent-chars)
+  import { genCharId, writeHandoff, takeHandoff, sweepExpiredHandoffs, CHAR_SCHEMA, buildCharacterEnvelope, readCharacterEnvelope, verifyCharacterEnvelope, validateImportedCharacter, importOlderThanCloudWarning, recordAutosave } from '../js/character-store.js';   // shared transport/storage glue (D-GH38/D-GH40); verify = tamper-evidence (D-GH48); recordAutosave feeds the landing "Continue" list (feat/continue-recent-chars)
   import { apEncodeGrant, apDecodeGrant, makeGrantId } from '../js/ap-grant-code.js';   // shared with DM Console (fixed 2026-09-10 — see that file's header)
   import { withHouseRulesCtx, resolveHouseRules, effectiveBoonTable, effectiveDrawbackTable, drawbackBuyoffQuote } from '../js/engine.js';
   import { houseRulesCtxFromRules, latestRulesSnapshot } from '../js/campaign-rules.js';
@@ -3505,7 +3519,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')closeInfo();
   // hand-copied inline duplicates. UI boot waits on engine-ready.
   window.DATA = DATA; window.speedTraitAddsNothing = speedTraitAddsNothing; window.compute = compute; window.baseBuild = baseBuild; window.requiredHD = requiredHD; window.skillMods = skillMods; window.weaponAttack = weaponAttack; window.lineageSpellHD = lineageSpellHD; window.lineageSpellLabel = lineageSpellLabel; window.grantedSpells = grantedSpells; window.freeProfs = freeProfs; window.profGrantSources = profGrantSources; window.ownedChoiceGrants = ownedChoiceGrants; window.widenedLists = widenedLists; window.saveMods = saveMods; window.FEAT_ALIAS = FEAT_ALIAS; window.ownsAbility = ownsAbility; window.packTraitsFor = packTraitsFor; window.MUT = MUT; window.RULE_BAN_FIELDS = RULE_BAN_FIELDS;
   window.genCharId = genCharId; window.writeHandoff = writeHandoff; window.takeHandoff = takeHandoff; window.sweepExpiredHandoffs = sweepExpiredHandoffs; window.recordAutosave = recordAutosave;
-  window.CHAR_SCHEMA = CHAR_SCHEMA; window.buildCharacterEnvelope = buildCharacterEnvelope; window.readCharacterEnvelope = readCharacterEnvelope;
+  window.CHAR_SCHEMA = CHAR_SCHEMA; window.buildCharacterEnvelope = buildCharacterEnvelope; window.readCharacterEnvelope = readCharacterEnvelope; window.validateImportedCharacter = validateImportedCharacter; window.importOlderThanCloudWarning = importOlderThanCloudWarning;
   window.verifyCharacterEnvelope = verifyCharacterEnvelope;   // tamper-evidence read-side (D-GH48)
   document.dispatchEvent(new Event('engine-ready'));
 </script>

@@ -1,6 +1,8 @@
 /* PACT — reliability e2e (fix/storage-import-sw-reliability).
  *   1. Storage full: Live Sheet and CharGen show a persistent, non-blocking "Could not save a local copy"
  *      banner with an Export now button; it clears on the next successful local save.
+ *   2. Live Sheet import: a nonsense file is refused with the live state untouched; a file older than the saved
+ *      copy of the same character asks with a warning naming both event counts; a current file imports as before.
  *   (later sections are appended by the later commits on this branch)
  *
  *   NODE_PATH=<dir with playwright> node testing/scripts/reliability-e2e.mjs      (expect 0 failed)
@@ -90,6 +92,51 @@ section('1b. CharGen: storage full shows the same banner (was silent)');
   await page.evaluate(UNFULL);
   await page.evaluate(() => _cgAutosave());
   check('banner clears after a successful autosave', (await page.$('#pactStorageWarn')) === null);
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await ctx.close();
+}
+
+section('2. Live Sheet import: refuse nonsense, warn when older than the saved copy');
+{
+  const { ctx, page, errs } = await lsPage(seqd(BASE), 'id-imp');
+  const dialogs = [];
+  page.removeAllListeners('dialog');
+  let answer = true;
+  page.on('dialog', d => { dialogs.push({ type: d.type(), msg: d.message() }); answer ? d.accept() : d.dismiss(); });
+  const feed = obj => page.evaluate(async txt => { importJSON(new File([txt], 'x.json', { type: 'application/json' })); await new Promise(r => setTimeout(r, 700)); }, typeof obj === 'string' ? obj : JSON.stringify(obj));
+  const logLen = () => page.evaluate(() => LOG.length);
+  const before = await logLen();
+
+  await feed({ schema: 'pact-character/1', name: 'Bad', LOG: 'not-an-array', SEQ: 1 });
+  check('a file whose LOG is not an array is refused with a message', dialogs.some(d => d.type === 'alert' && /cannot be imported/.test(d.msg)), JSON.stringify(dialogs));
+  check('  and the live character is untouched', (await logLen()) === before);
+  dialogs.length = 0;
+  await feed('{"hello":"world"}');
+  check('a JSON file with no LOG is refused', dialogs.some(d => d.type === 'alert'));
+  check('  and the live character is untouched', (await logLen()) === before);
+  dialogs.length = 0;
+  await feed({ schema: 'pact-character/1', LOG: [{ amount: 3 }] });
+  check('a LOG with a nonsense event is refused', dialogs.some(d => d.type === 'alert' && /not a valid event/.test(d.msg)));
+  check('  and the live character is untouched', (await logLen()) === before);
+
+  // the saved copy: stub peekCharacter to return a record whose log has 9 events for id-other
+  await page.evaluate(() => { const real = window._syncBridge.peekCharacter; window.__peeked = []; window._syncBridge.peekCharacter = async id => { window.__peeked.push(id); return id === 'id-other' ? { id, stats: { LOG: Array.from({ length: 9 }, (_, i) => ({ type: 'x', seq: i + 1 })) } } : null; }; });
+  dialogs.length = 0; answer = false;
+  await feed({ schema: 'pact-character/1', name: 'Old', id: 'id-other', LOG: seqd(BASE), SEQ: 4 });
+  const c = dialogs.find(d => d.type === 'confirm');
+  check('an older file for an existing character asks first, naming both counts', !!c && /OLDER/.test(c.msg) && /file has 3/.test(c.msg) && /saved copy has 9/.test(c.msg), c && c.msg);
+  check('  declining leaves the live character untouched', (await logLen()) === before);
+
+  dialogs.length = 0; answer = true;
+  await feed({ schema: 'pact-character/1', name: 'Old', id: 'id-other', LOG: seqd(BASE), SEQ: 4 });
+  check('  accepting still imports it', dialogs.some(d => d.type === 'confirm') && (await page.evaluate(() => currentCharId())) === 'id-other');
+
+  dialogs.length = 0;
+  const longer = seqd([...BASE, { type: 'buy', cat: 'skill', cost: 1, payload: { v: 'Stealth' }, label: 'Skill: Stealth' }]);
+  await page.evaluate(() => { window._syncBridge.peekCharacter = async () => ({ stats: { LOG: [{ type: 'x' }] } }); });
+  await feed({ schema: 'pact-character/1', name: 'New', id: 'id-third', LOG: longer, SEQ: 5 });
+  const c2 = dialogs.find(d => d.type === 'confirm');
+  check('a file that is as new or newer shows only the usual confirm (no warning)', !!c2 && !/OLDER/.test(c2.msg), c2 && c2.msg);
   check('no page errors', errs.length === 0, errs.join(' | '));
   await ctx.close();
 }

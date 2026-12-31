@@ -96,6 +96,39 @@ export function readCharacterEnvelope(json) {
   return d;
 }
 
+// Sanity check for a file the player picked to import (fix/storage-import-sw-reliability). Looser than
+// readCharacterEnvelope(): the Live Sheet also accepts older untagged files, so the schema tag is only
+// checked when present. It refuses what cannot be a character at all: not an object, a LOG that is not
+// an array, an event that is not an object with a string `type`, a schema tag from a different format, or
+// a SEQ/id of the wrong kind. Returns { ok:true } or { ok:false, reason } (plain English, shown to the player).
+export function validateImportedCharacter(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, reason: 'the file is not a PACT character (it is not a JSON object).' };
+  if (d.schema !== undefined && !(typeof d.schema === 'string' && d.schema.indexOf('pact-character/') === 0))
+    return { ok: false, reason: 'the file says it is a different kind of data (' + String(d.schema).slice(0, 40) + ').' };
+  if (!Array.isArray(d.LOG)) return { ok: false, reason: 'the file has no character history (LOG) to load.' };
+  for (let i = 0; i < d.LOG.length; i++) {
+    const e = d.LOG[i];
+    if (!e || typeof e !== 'object' || Array.isArray(e) || typeof e.type !== 'string' || !e.type)
+      return { ok: false, reason: 'history entry ' + (i + 1) + ' is not a valid event, so loading it would break the sheet.' };
+  }
+  if (d.SEQ !== undefined && !(typeof d.SEQ === 'number' && isFinite(d.SEQ))) return { ok: false, reason: 'the file has a bad SEQ number.' };
+  if (d.id !== undefined && d.id !== null && typeof d.id !== 'string') return { ok: false, reason: 'the file has a bad character id.' };
+  return { ok: true };
+}
+
+// Is an imported file older than the copy the cloud (or this device's cache of it) holds for the same
+// character id? The field compared is the EVENT COUNT: `LOG.length` of the file against
+// `stats.LOG.length` of the stored record. The log only ever grows (undo adds a reversing event; it never
+// removes one), so a shorter log for the same id is an older save. Files carry no timestamp, so count is
+// the revision. Returns a warning sentence, or null when the file is as long or longer.
+export function importOlderThanCloudWarning(fileLog, cloudLog) {
+  if (!Array.isArray(fileLog) || !Array.isArray(cloudLog)) return null;
+  if (cloudLog.length <= fileLog.length) return null;
+  return 'This file looks OLDER than the saved copy of the same character: the file has ' + fileLog.length +
+         ' history events, the saved copy has ' + cloudLog.length + '. Importing it will replace the newer history' +
+         ' and your next save will write the older one over the cloud copy.';
+}
+
 // Tamper-evidence verdict for a would-be character file (D-GH48) — the read-side mirror of
 // buildCharacterEnvelope's signing. Every tool's file-read path routes through this ONE function instead
 // of poking at verifyPayload().status itself, so the "is this file tampered?" predicate is defined once
